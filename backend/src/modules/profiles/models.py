@@ -8,11 +8,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.core.annotations import PK, CreatedAt, UpdatedAt
-from src.core.models import Base
-
-
-def enum_values(enum_cls: type[StrEnum]) -> list[str]:
-    return [member.value for member in enum_cls]
+from src.core.models import Base, enum_values
 
 
 class Grade(StrEnum):

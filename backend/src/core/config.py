@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 30
     frontend_url: str = "http://localhost:3000"
 
+    job_processor_poll_interval: float = 0.1
+    max_concurrent_jobs: int = 10
+    job_retry_intervals: str = "10,30,60,120,240,240,240,240,240,240"
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def database_url(self) -> str:
@@ -35,6 +39,11 @@ class Settings(BaseSettings):
     @property
     def test_database_url(self) -> str:
         return self._url(self.postgres_test_db)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def retry_intervals(self) -> list[int]:
+        return [int(part) for part in self.job_retry_intervals.split(",") if part.strip()]
 
     def _url(self, database: str) -> str:
         return (
