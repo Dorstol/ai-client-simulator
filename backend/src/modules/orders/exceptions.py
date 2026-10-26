@@ -39,6 +39,11 @@ class InvalidOrderTransition(AppException):
         )
 
 
+class TermsNotAgreed(AppException):
+    def __init__(self) -> None:
+        super().__init__("ORDER_TERMS_NOT_AGREED", "Agree on price, deadline and scope first", 409)
+
+
 class FailReasonRequired(AppException):
     def __init__(self) -> None:
         super().__init__("ORDER_FAIL_REASON_REQUIRED", "A failed order needs a fail reason", 422)

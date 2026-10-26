@@ -146,15 +146,20 @@ def profile_service(db_session: AsyncSession) -> ProfileService:
 
 
 @pytest.fixture
-def order_service(
-    db_session: AsyncSession, library_service: LibraryService, profile_service: ProfileService
-) -> OrderService:
-    return OrderService(db_session, OrderRepository(db_session), library_service, profile_service)
+def job_service(db_session: AsyncSession) -> JobService:
+    return JobService(db_session, JobRepository(db_session))
 
 
 @pytest.fixture
-def job_service(db_session: AsyncSession) -> JobService:
-    return JobService(db_session, JobRepository(db_session))
+def order_service(
+    db_session: AsyncSession,
+    library_service: LibraryService,
+    profile_service: ProfileService,
+    job_service: JobService,
+) -> OrderService:
+    return OrderService(
+        db_session, OrderRepository(db_session), library_service, profile_service, job_service
+    )
 
 
 @pytest.fixture

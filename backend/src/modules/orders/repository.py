@@ -114,6 +114,13 @@ class OrderRepository:
             },
         )
 
+    async def set_in_progress(self, order_id: uuid.UUID, deadline_at: datetime) -> Order | None:
+        return await self._update_if(
+            order_id,
+            {OrderStatus.AGREED},
+            {"status": OrderStatus.IN_PROGRESS, "deadline_at": deadline_at},
+        )
+
     async def _update_if(
         self, order_id: uuid.UUID, expected: set[OrderStatus], values: dict[str, object]
     ) -> Order | None:

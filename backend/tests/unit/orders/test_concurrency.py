@@ -5,9 +5,12 @@ import uuid
 from collections.abc import AsyncIterator
 
 import pytest
-from sqlalchemy import delete, insert
+from sqlalchemy import String, cast, delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from src.core.config import settings
+from src.core.jobs.models import Job
+from src.core.jobs.repository import JobRepository
+from src.core.jobs.service import JobService
 from src.modules.library.models import LibraryOrder
 from src.modules.library.repository import LibraryRepository
 from src.modules.library.service import LibraryService
@@ -30,6 +33,7 @@ def _service(session: AsyncSession) -> OrderService:
         OrderRepository(session),
         LibraryService(session, LibraryRepository(session)),
         ProfileService(session, ProfileRepository(session)),
+        JobService(session, JobRepository(session)),
     )
 
 
@@ -77,6 +81,10 @@ async def committed_world(
         yield maker, user_id, library_ids
     finally:
         async with maker() as session:
+            order_ids = select(cast(Order.id, String)).where(Order.user_id == user_id)
+            await session.execute(
+                delete(Job).where(Job.input_data["order_id"].astext.in_(order_ids))
+            )
             await session.execute(delete(Order).where(Order.user_id == user_id))
             await session.execute(delete(Profile).where(Profile.user_id == user_id))
             await session.execute(delete(User).where(User.id == user_id))

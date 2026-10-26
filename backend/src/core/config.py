@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     job_processor_poll_interval: float = 0.1
     max_concurrent_jobs: int = 10
     max_parallel_orders: int = 3
+    client_patience_hours: int = 24
+    late_grace_hours: int = 48
     job_retry_intervals: str = "10,30,60,120,240,240,240,240,240,240"
 
     @computed_field  # type: ignore[prop-decorator]

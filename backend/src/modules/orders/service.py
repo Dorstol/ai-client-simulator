@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import NoReturn
 
 from beartype import beartype
@@ -9,6 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
+from src.core.jobs.service import JobService
+from src.modules.library.models import Persona
 from src.modules.library.service import LibraryService
 from src.modules.orders.brief_renderer import BriefRenderer, order_seed
 from src.modules.orders.exceptions import (
@@ -19,12 +21,20 @@ from src.modules.orders.exceptions import (
     OrderNotFound,
     ParallelOrderLimitReached,
     ProfileRequired,
+    TermsNotAgreed,
 )
 from src.modules.orders.models import ALLOWED_TRANSITIONS, FailReason, Order, OrderStatus
 from src.modules.orders.repository import OrderRepository
 from src.modules.profiles.service import ProfileService
 
 UNIQUE_CONSTRAINT = "uq_orders_user_id"
+CLIENT_PATIENCE_JOB = "client_patience"
+DEADLINE_REMINDER_JOB = "deadline_reminder"
+CLIENT_CHECK_IN_JOB = "client_check_in"
+REQUIREMENTS_CHANGE_JOB = "requirements_change"
+ORDER_EXPIRE_JOB = "order_expire"
+REMINDER_LEAD = timedelta(hours=24)
+REQUIREMENTS_CHANGE_FRACTION = 0.4
 
 
 def _ensure_allowed(source: OrderStatus, target: OrderStatus) -> None:
@@ -40,12 +50,14 @@ class OrderService:
         repository: OrderRepository,
         library_service: LibraryService,
         profile_service: ProfileService,
+        job_service: JobService,
         renderer: BriefRenderer | None = None,
     ) -> None:
         self.session = session
         self.repository = repository
         self.library_service = library_service
         self.profile_service = profile_service
+        self.job_service = job_service
         self.renderer = renderer or BriefRenderer()
 
     async def apply(
@@ -76,7 +88,54 @@ class OrderService:
             if UNIQUE_CONSTRAINT in str(exc.orig):
                 raise OrderAlreadyTaken() from exc
             raise
+        await self.job_service.enqueue(
+            CLIENT_PATIENCE_JOB,
+            {"order_id": str(order.id)},
+            run_at=now + timedelta(hours=settings.client_patience_hours),
+            dedupe_key=f"patience:{order.id}:0",
+            commit=False,
+        )
         await self.session.commit()
+        return order
+
+    async def confirm_agreement(
+        self, order_id: uuid.UUID, user_id: uuid.UUID, *, now: datetime
+    ) -> Order:
+        order = await self.get(order_id, user_id)
+        if order.status in {OrderStatus.APPLIED, OrderStatus.NEGOTIATING}:
+            raise TermsNotAgreed()
+        _ensure_allowed(order.status, OrderStatus.IN_PROGRESS)
+        if order.agreed_deadline_days is None:
+            raise TermsNotAgreed()
+        deadline_at = now + timedelta(days=order.agreed_deadline_days)
+        updated = await self.repository.set_in_progress(order_id, deadline_at)
+        if updated is None:
+            await self._raise_stale(order_id, OrderStatus.IN_PROGRESS)
+        library_order = await self.library_service.get(order.library_order_id)
+        schedule = {
+            DEADLINE_REMINDER_JOB: max(deadline_at - REMINDER_LEAD, now),
+            CLIENT_CHECK_IN_JOB: now + (deadline_at - now) / 2,
+            ORDER_EXPIRE_JOB: deadline_at + timedelta(hours=settings.late_grace_hours),
+        }
+        if library_order.persona == Persona.CHANGES_REQUIREMENTS:
+            schedule[REQUIREMENTS_CHANGE_JOB] = now + (deadline_at - now) * (
+                REQUIREMENTS_CHANGE_FRACTION
+            )
+        for job_type, run_at in schedule.items():
+            await self.job_service.enqueue(
+                job_type,
+                {"order_id": str(order_id)},
+                run_at=run_at,
+                dedupe_key=f"{job_type}:{order_id}",
+                commit=False,
+            )
+        await self.session.commit()
+        return updated
+
+    async def get_by_id(self, order_id: uuid.UUID) -> Order:
+        order = await self.repository.get(order_id)
+        if order is None:
+            raise OrderNotFound()
         return order
 
     async def get(self, order_id: uuid.UUID, user_id: uuid.UUID) -> Order:

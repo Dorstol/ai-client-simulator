@@ -4,6 +4,8 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
+from src.core.jobs.dependencies import get_job_service
+from src.core.jobs.service import JobService
 from src.modules.library.dependencies import get_library_service
 from src.modules.library.service import LibraryService
 from src.modules.orders.repository import OrderRepository
@@ -16,5 +18,8 @@ async def get_order_service(
     session: AsyncSession = Depends(get_session),
     library_service: LibraryService = Depends(get_library_service),
     profile_service: ProfileService = Depends(get_profile_service),
+    job_service: JobService = Depends(get_job_service),
 ) -> OrderService:
-    return OrderService(session, OrderRepository(session), library_service, profile_service)
+    return OrderService(
+        session, OrderRepository(session), library_service, profile_service, job_service
+    )

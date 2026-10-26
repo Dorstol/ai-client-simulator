@@ -39,3 +39,13 @@ async def get_order(
     service: OrderService = Depends(get_order_service),
 ) -> OrderResponse:
     return OrderResponse.model_validate(await service.get(order_id, user.id))
+
+
+@router.post("/{order_id}/confirm", response_model=OrderResponse)
+async def confirm_order(
+    order_id: uuid.UUID,
+    user: User = Depends(require_user),
+    service: OrderService = Depends(get_order_service),
+) -> OrderResponse:
+    order = await service.confirm_agreement(order_id, user.id, now=datetime.now(UTC))
+    return OrderResponse.model_validate(order)

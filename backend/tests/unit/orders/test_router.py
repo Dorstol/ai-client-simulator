@@ -9,7 +9,9 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.database import get_session
 from src.main import app
+from src.modules.orders.models import OrderStatus
 from src.modules.orders.repository import OrderRepository
+from src.modules.orders.service import OrderService
 from src.modules.users.dependencies import require_user
 from src.modules.users.models import User
 
@@ -119,3 +121,87 @@ async def test_llms_txt_documents_orders() -> None:
         response = await c.get("/llms.txt")
 
     assert "/api/v1/orders" in response.text
+
+
+async def _agreed_order_id(
+    client: AsyncClient,
+    order_service: OrderService,
+    user_id: uuid.UUID,
+    make_library_order: MakeLibraryOrder,
+) -> uuid.UUID:
+    entry = await make_library_order()
+    created = (await client.post("/api/v1/orders", json={"library_order_id": str(entry.id)})).json()
+    order_id = uuid.UUID(created["id"])
+    await order_service.transition(order_id, OrderStatus.NEGOTIATING)
+    await order_service.record_terms(
+        order_id, user_id, price_cents=9000, deadline_days=3, scope="Landing"
+    )
+    return order_id
+
+
+async def test_confirm_returns_in_progress_order(
+    client: AsyncClient,
+    order_service: OrderService,
+    user_id: uuid.UUID,
+    make_library_order: MakeLibraryOrder,
+) -> None:
+    order_id = await _agreed_order_id(client, order_service, user_id, make_library_order)
+
+    response = await client.post(f"/api/v1/orders/{order_id}/confirm")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "in_progress"
+    assert body["deadline_at"] is not None
+
+
+async def test_confirm_missing_order_is_404(client: AsyncClient) -> None:
+    response = await client.post(f"/api/v1/orders/{uuid.uuid4()}/confirm")
+
+    assert response.status_code == 404
+
+
+async def test_confirm_without_agreed_terms_is_409(
+    client: AsyncClient, make_library_order: MakeLibraryOrder
+) -> None:
+    entry = await make_library_order()
+    created = (await client.post("/api/v1/orders", json={"library_order_id": str(entry.id)})).json()
+
+    response = await client.post(f"/api/v1/orders/{created['id']}/confirm")
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "ORDER_TERMS_NOT_AGREED"
+
+
+async def test_confirm_twice_is_409(
+    client: AsyncClient,
+    order_service: OrderService,
+    user_id: uuid.UUID,
+    make_library_order: MakeLibraryOrder,
+) -> None:
+    order_id = await _agreed_order_id(client, order_service, user_id, make_library_order)
+    await client.post(f"/api/v1/orders/{order_id}/confirm")
+
+    response = await client.post(f"/api/v1/orders/{order_id}/confirm")
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "ORDER_INVALID_TRANSITION"
+
+
+async def test_confirm_requires_auth(db_session: AsyncSession) -> None:
+    async def override_session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    app.dependency_overrides[get_session] = override_session
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        response = await c.post(f"/api/v1/orders/{uuid.uuid4()}/confirm")
+    app.dependency_overrides.clear()
+
+    assert response.status_code == 401
+
+
+async def test_llms_txt_documents_confirm() -> None:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        response = await c.get("/llms.txt")
+
+    assert "/api/v1/orders/{order_id}/confirm" in response.text

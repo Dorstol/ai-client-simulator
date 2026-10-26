@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
+from src.core.jobs.repository import JobRepository
+from src.core.jobs.service import JobService
 from src.modules.library.models import Difficulty, LibraryOrder, Persona
 from src.modules.library.repository import LibraryRepository
 from src.modules.library.service import LibraryService
@@ -34,6 +36,11 @@ def profile_service(db_session: AsyncSession) -> ProfileService:
 
 
 @pytest.fixture
+def job_service(db_session: AsyncSession) -> JobService:
+    return JobService(db_session, JobRepository(db_session))
+
+
+@pytest.fixture
 def order_repo(db_session: AsyncSession) -> OrderRepository:
     return OrderRepository(db_session)
 
@@ -44,8 +51,9 @@ def order_service(
     order_repo: OrderRepository,
     library_service: LibraryService,
     profile_service: ProfileService,
+    job_service: JobService,
 ) -> OrderService:
-    return OrderService(db_session, order_repo, library_service, profile_service)
+    return OrderService(db_session, order_repo, library_service, profile_service, job_service)
 
 
 @pytest.fixture
@@ -69,7 +77,13 @@ async def user_id(make_user: MakeUser) -> uuid.UUID:
 
 @pytest.fixture
 def make_library_order(db_session: AsyncSession) -> MakeLibraryOrder:
-    async def _make(slug: str = "landing", *, active: bool = True) -> LibraryOrder:
+    async def _make(
+        slug: str = "landing",
+        *,
+        active: bool = True,
+        persona: Persona = Persona.POLITE,
+        change_request: str | None = None,
+    ) -> LibraryOrder:
         entry = LibraryOrder(
             slug=slug,
             specialty="web_developer",
@@ -81,7 +95,8 @@ def make_library_order(db_session: AsyncSession) -> MakeLibraryOrder:
             title_template="Landing for {business}",
             brief_template="We are {business}. Please build a site.",
             placeholders={"business": ["a bakery", "a gym"]},
-            persona=Persona.POLITE,
+            persona=persona,
+            change_request=change_request,
             gotchas=[],
             checklist=[],
             active=active,

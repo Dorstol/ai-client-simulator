@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
+from src.core.jobs.repository import JobRepository
+from src.core.jobs.service import JobService
 from src.modules.feed.service import FeedService
 from src.modules.library.models import Difficulty, LibraryOrder, Persona
 from src.modules.library.repository import LibraryRepository
@@ -38,7 +40,13 @@ def profile_service(db_session: AsyncSession) -> ProfileService:
 def order_service(
     db_session: AsyncSession, library_service: LibraryService, profile_service: ProfileService
 ) -> OrderService:
-    return OrderService(db_session, OrderRepository(db_session), library_service, profile_service)
+    return OrderService(
+        db_session,
+        OrderRepository(db_session),
+        library_service,
+        profile_service,
+        JobService(db_session, JobRepository(db_session)),
+    )
 
 
 @pytest.fixture
