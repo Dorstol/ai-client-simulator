@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.modules.users.models import User
 from src.modules.users.repository import UserRepository, UserTokenRepository
@@ -70,3 +70,15 @@ async def test_rotate_if_current_succeeds_once_then_returns_none(
     assert first is not None and first.refresh_token == "ref2"
     assert second is None
     assert await token_repo.get_by_access_token("acc3") is None
+
+
+async def test_upsert_by_email_refreshes_updated_at_on_conflict(
+    user_repo: UserRepository, db_session: AsyncSession
+) -> None:
+    first = await user_repo.upsert_by_email("a@example.com", "A", "pic", "g-1")
+    past = datetime(2000, 1, 1, tzinfo=UTC)
+    await db_session.execute(update(User).where(User.id == first.id).values(updated_at=past))
+
+    second = await user_repo.upsert_by_email("a@example.com", "A2", "pic", "g-1")
+
+    assert second.updated_at > past

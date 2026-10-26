@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 
 from beartype import beartype
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,7 +24,12 @@ class UserRepository:
             .values(email=email, name=name, picture=picture, google_id=google_id)
             .on_conflict_do_update(
                 index_elements=[User.email],
-                set_={"name": name, "picture": picture, "google_id": google_id},
+                set_={
+                    "name": name,
+                    "picture": picture,
+                    "google_id": google_id,
+                    "updated_at": func.now(),
+                },
             )
             .returning(User)
             .execution_options(populate_existing=True)
