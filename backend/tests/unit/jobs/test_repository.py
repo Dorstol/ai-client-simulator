@@ -123,3 +123,14 @@ async def test_requeue_in_progress_returns_stuck_jobs_to_queue(
     await job_repo.session.refresh(done)
     assert stuck.status == JobStatus.QUEUED
     assert done.status == JobStatus.COMPLETED
+
+
+async def test_enqueue_without_commit_is_rolled_back_with_the_caller_transaction(
+    job_service: JobService,
+) -> None:
+    await job_service.enqueue("noop", {}, dedupe_key="tx:1", commit=False)
+    await job_service.session.rollback()
+
+    again = await job_service.enqueue("noop", {"n": 2}, dedupe_key="tx:1", commit=False)
+
+    assert again.input_data == {"n": 2}

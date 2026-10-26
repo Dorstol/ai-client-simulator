@@ -24,9 +24,11 @@ class JobService:
         run_at: datetime | None = None,
         dedupe_key: str | None = None,
         dependent_on: list[uuid.UUID] | None = None,
+        commit: bool = True,
     ) -> Job:
         job = await self.repository.enqueue(
             type, input_data, run_at or datetime.now(UTC), dedupe_key, dependent_on
         )
-        await self.session.commit()
+        if commit:
+            await self.session.commit()
         return job

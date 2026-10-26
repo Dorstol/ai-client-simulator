@@ -1,19 +1,24 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 from src.core.jobs.models import Job, JobStatus
 from src.core.jobs.processors import BaseProcessor, NextJob, ProcessorResult
 from src.core.jobs.repository import JobRepository
 from src.core.jobs.service import JobService
 from src.core.jobs.worker import Worker
 
+from tests.unit.jobs.conftest import FakeClock, WorkerFactory
+
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 PAST = NOW - timedelta(hours=1)
-MakeWorker = Callable[[Mapping[str, type[BaseProcessor]]], Worker]
+
+
+async def run_at(worker: Worker, clock: FakeClock, now: datetime) -> bool:
+    clock.now = now
+    return await worker.run_once(now)
 
 
 class OkProcessor(BaseProcessor):
@@ -26,29 +31,44 @@ class FailingProcessor(BaseProcessor):
         raise RuntimeError("boom")
 
 
-async def test_run_once_returns_false_when_nothing_to_run(make_worker: MakeWorker) -> None:
+async def test_run_once_returns_false_when_nothing_to_run(make_worker: WorkerFactory) -> None:
     assert await make_worker({"ok": OkProcessor}).run_once(NOW) is False
 
 
 async def test_run_once_completes_job_and_stores_result(
-    job_service: JobService, make_worker: MakeWorker
+    job_service: JobService, make_worker: WorkerFactory, clock: FakeClock
 ) -> None:
     job = await job_service.enqueue("ok", {"a": 1}, run_at=PAST)
 
-    assert await make_worker({"ok": OkProcessor}).run_once(NOW) is True
+    assert await run_at(make_worker({"ok": OkProcessor}), clock, NOW) is True
 
     assert job.status == JobStatus.COMPLETED
     assert job.result_data == {"echo": {"a": 1}}
     assert job.completed_at == NOW
 
 
+async def test_completed_at_uses_completion_time_not_pick_time(
+    job_service: JobService, make_worker: WorkerFactory, clock: FakeClock
+) -> None:
+    class Slow(BaseProcessor):
+        async def process(self, job: Job) -> ProcessorResult:
+            clock.now += timedelta(seconds=100)
+            return ProcessorResult()
+
+    job = await job_service.enqueue("slow", {}, run_at=PAST)
+
+    await run_at(make_worker({"slow": Slow}), clock, NOW)
+
+    assert job.completed_at == NOW + timedelta(seconds=100)
+
+
 async def test_failure_sets_next_retry_at_per_schedule(
-    job_service: JobService, make_worker: MakeWorker
+    job_service: JobService, make_worker: WorkerFactory, clock: FakeClock
 ) -> None:
     job = await job_service.enqueue("fail", {}, run_at=PAST)
     worker = make_worker({"fail": FailingProcessor})
 
-    await worker.run_once(NOW)
+    await run_at(worker, clock, NOW)
 
     assert job.status == JobStatus.QUEUED
     assert job.retry_count == 1
@@ -57,46 +77,65 @@ async def test_failure_sets_next_retry_at_per_schedule(
     assert "boom" in job.error_message
 
     later = NOW + timedelta(seconds=10)
-    await worker.run_once(later)
+    await run_at(worker, clock, later)
     assert job.retry_count == 2
     assert job.next_retry_at == later + timedelta(seconds=30)
 
 
+async def test_backoff_is_measured_from_failure_time_not_pick_time(
+    job_service: JobService, make_worker: WorkerFactory, clock: FakeClock
+) -> None:
+    class SlowFailure(BaseProcessor):
+        async def process(self, job: Job) -> ProcessorResult:
+            clock.now += timedelta(seconds=100)
+            raise RuntimeError("late")
+
+    job = await job_service.enqueue("slow_fail", {}, run_at=PAST)
+
+    await run_at(make_worker({"slow_fail": SlowFailure}), clock, NOW)
+
+    assert job.next_retry_at == NOW + timedelta(seconds=100 + 10)
+
+
 async def test_failed_job_is_not_rerun_before_next_retry_at(
-    job_service: JobService, make_worker: MakeWorker
+    job_service: JobService, make_worker: WorkerFactory, clock: FakeClock
 ) -> None:
     job = await job_service.enqueue("fail", {}, run_at=PAST)
     worker = make_worker({"fail": FailingProcessor})
-    await worker.run_once(NOW)
+    await run_at(worker, clock, NOW)
 
-    assert await worker.run_once(NOW + timedelta(seconds=9)) is False
+    assert await run_at(worker, clock, NOW + timedelta(seconds=9)) is False
     assert job.retry_count == 1
 
 
 async def test_exhausted_retries_mark_failed(
-    job_service: JobService, make_worker: MakeWorker, caplog: pytest.LogCaptureFixture
+    job_service: JobService,
+    make_worker: WorkerFactory,
+    clock: FakeClock,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     job = await job_service.enqueue("fail", {}, run_at=PAST)
     worker = make_worker({"fail": FailingProcessor})
     now = NOW
 
-    for _ in range(3):
-        await worker.run_once(now)
+    for expected_retry_count in (1, 2):
+        await run_at(worker, clock, now)
+        assert job.retry_count == expected_retry_count
         assert job.status == JobStatus.QUEUED
         now += timedelta(hours=1)
     with caplog.at_level("ERROR"):
-        await worker.run_once(now)
+        await run_at(worker, clock, now)
 
     assert job.status == JobStatus.FAILED
-    assert job.retry_count == 4
+    assert job.retry_count == 3
     assert job.error_message is not None
     assert str(job.id) in caplog.text
     assert "fail" in caplog.text
-    assert await worker.run_once(now + timedelta(hours=1)) is False
+    assert await run_at(worker, clock, now + timedelta(hours=1)) is False
 
 
 async def test_unknown_job_type_fails_with_clear_message(
-    job_service: JobService, make_worker: MakeWorker
+    job_service: JobService, make_worker: WorkerFactory
 ) -> None:
     job = await job_service.enqueue("mystery", {}, run_at=PAST)
 
@@ -109,7 +148,7 @@ async def test_unknown_job_type_fails_with_clear_message(
 
 
 async def test_recover_requeues_jobs_stuck_in_progress(
-    job_service: JobService, job_repo: JobRepository, make_worker: MakeWorker
+    job_service: JobService, job_repo: JobRepository, make_worker: WorkerFactory
 ) -> None:
     job = await job_service.enqueue("ok", {}, run_at=PAST)
     assert await job_repo.pick_next(NOW) is not None  # worker died after picking
@@ -122,36 +161,43 @@ async def test_recover_requeues_jobs_stuck_in_progress(
     assert job.status == JobStatus.COMPLETED
 
 
-async def test_processor_crash_after_side_effect_does_not_duplicate_when_rerun(
-    job_service: JobService, make_worker: MakeWorker
+async def test_processor_crash_after_committed_side_effect_does_not_duplicate_when_rerun(
+    job_service: JobService, make_worker: WorkerFactory, clock: FakeClock, db_session: object
 ) -> None:
-    effects: dict[str, int] = {}
     crash_once = [True]
+    runs: list[str | None] = []
 
     class SendOnce(BaseProcessor):
         async def process(self, job: Job) -> ProcessorResult:
-            key = job.dedupe_key or ""
-            if key not in effects:
-                effects[key] = 1
-                if crash_once.pop():
-                    raise RuntimeError("crashed after side effect")
+            runs.append(job.dedupe_key)
+            await JobRepository(self.session).enqueue(
+                "mail_sent", {}, NOW, f"effect:{job.dedupe_key}", None
+            )
+            await self.session.commit()
+            if crash_once:
+                crash_once.pop()
+                raise RuntimeError("crashed after committed side effect")
             return ProcessorResult()
 
-    first = await job_service.enqueue("send", {}, run_at=PAST, dedupe_key="mail:1")
-    again = await job_service.enqueue("send", {}, run_at=PAST, dedupe_key="mail:1")
-    assert again.id == first.id
+    job = await job_service.enqueue("send", {}, run_at=PAST, dedupe_key="mail:1")
+    same = await job_service.enqueue("send", {}, run_at=PAST, dedupe_key="mail:1")
+    assert same.id == job.id
     worker = make_worker({"send": SendOnce})
 
-    await worker.run_once(NOW)
-    assert first.retry_count == 1
-    await worker.run_once(NOW + timedelta(seconds=10))
+    await run_at(worker, clock, NOW)
+    assert job.retry_count == 1
+    await run_at(worker, clock, NOW + timedelta(seconds=10))
 
-    assert first.status == JobStatus.COMPLETED
-    assert effects == {"mail:1": 1}
+    assert job.status == JobStatus.COMPLETED
+    assert runs == ["mail:1", "mail:1"]
+    effects = await job_service.session.scalar(
+        select(func.count()).select_from(Job).where(Job.type == "mail_sent")
+    )
+    assert effects == 1
 
 
 async def test_job_cancelled_while_running_is_not_overwritten(
-    job_service: JobService, make_worker: MakeWorker
+    job_service: JobService, make_worker: WorkerFactory
 ) -> None:
     class CancelsItself(BaseProcessor):
         async def process(self, job: Job) -> ProcessorResult:
@@ -171,7 +217,7 @@ async def test_job_cancelled_while_running_is_not_overwritten(
 
 
 async def test_next_jobs_from_result_are_enqueued_idempotently(
-    job_service: JobService, job_repo: JobRepository, make_worker: MakeWorker
+    job_service: JobService, job_repo: JobRepository, make_worker: WorkerFactory
 ) -> None:
     class Chains(BaseProcessor):
         async def process(self, job: Job) -> ProcessorResult:

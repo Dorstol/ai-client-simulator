@@ -4,7 +4,7 @@ import asyncio
 import logging
 import signal
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime, timedelta
 
@@ -15,11 +15,16 @@ from src.core.config import settings
 from src.core.jobs.models import Job, JobStatus
 from src.core.jobs.processors import PROCESSOR_MAP, BaseProcessor
 from src.core.jobs.repository import JobRepository
-from src.core.jobs.service import JobService
 
 logger = logging.getLogger(__name__)
 
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
+Clock = Callable[[], datetime]
+Sleep = Callable[[float], Awaitable[None]]
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 class UnknownJobType(Exception):
@@ -36,6 +41,9 @@ class Worker:
         retry_intervals: list[int] | None = None,
         max_concurrent: int = settings.max_concurrent_jobs,
         poll_interval: float = settings.job_processor_poll_interval,
+        error_backoff: float = 5.0,
+        clock: Clock = utc_now,
+        sleep: Sleep | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.processors = processors
@@ -44,6 +52,9 @@ class Worker:
         )
         self.max_concurrent = max_concurrent
         self.poll_interval = poll_interval
+        self.error_backoff = error_backoff
+        self.clock = clock
+        self._sleep: Sleep = sleep or self._wait_or_stop
         self._stopping = asyncio.Event()
 
     def stop(self) -> None:
@@ -61,7 +72,7 @@ class Worker:
         job_id = await self._pick(now)
         if job_id is None:
             return False
-        await self._execute(job_id, now)
+        await self._execute(job_id)
         return True
 
     async def run_forever(self) -> None:
@@ -69,24 +80,37 @@ class Worker:
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, self.stop)
         await self.recover()
+        await self.run_loop()
+
+    async def run_loop(self) -> None:
         running: set[asyncio.Task[None]] = set()
         while not self._stopping.is_set():
-            now = datetime.now(UTC)
-            picked = False
             if len(running) < self.max_concurrent:
-                job_id = await self._pick(now)
-                if job_id is not None:
-                    picked = True
-                    task = asyncio.create_task(self._execute(job_id, now))
-                    running.add(task)
-                    task.add_done_callback(running.discard)
-            if not picked:
                 try:
-                    await asyncio.wait_for(self._stopping.wait(), timeout=self.poll_interval)
-                except TimeoutError:
-                    pass
+                    job_id = await self._pick(self.clock())
+                except Exception:
+                    logger.exception("Picking the next job failed; backing off")
+                    await self._sleep(self.error_backoff)
+                    continue
+                if job_id is not None:
+                    task = asyncio.create_task(self._execute(job_id))
+                    running.add(task)
+                    task.add_done_callback(lambda done: self._task_done(running, done))
+                    continue
+            await self._sleep(self.poll_interval)
         if running:
-            await asyncio.gather(*running)
+            await asyncio.gather(*running, return_exceptions=True)
+
+    def _task_done(self, running: set[asyncio.Task[None]], task: asyncio.Task[None]) -> None:
+        running.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            logger.error("Job task crashed", exc_info=task.exception())
+
+    async def _wait_or_stop(self, delay: float) -> None:
+        try:
+            await asyncio.wait_for(self._stopping.wait(), timeout=delay)
+        except TimeoutError:
+            pass
 
     async def _pick(self, now: datetime) -> uuid.UUID | None:
         async with self.session_factory() as session:
@@ -97,7 +121,16 @@ class Worker:
             await session.commit()
             return job_id
 
-    async def _execute(self, job_id: uuid.UUID, now: datetime) -> None:
+    async def _execute(self, job_id: uuid.UUID) -> None:
+        try:
+            await self._run_job(job_id)
+        except Exception:
+            logger.exception(
+                "Job execution crashed job_id=%s; it stays in_progress until the next worker start",
+                job_id,
+            )
+
+    async def _run_job(self, job_id: uuid.UUID) -> None:
         async with self.session_factory() as session:
             job = await session.get(Job, job_id, populate_existing=True)
             if job is None:
@@ -111,36 +144,39 @@ class Worker:
                 if not job.is_active or job.status != JobStatus.IN_PROGRESS:
                     await session.commit()
                     return
-                service = JobService(session, JobRepository(session))
+                repository = JobRepository(session)
                 for next_job in result.next_jobs:
-                    await service.repository.enqueue(
+                    await repository.enqueue(
                         next_job.type,
                         next_job.input_data,
-                        next_job.run_at or now,
+                        next_job.run_at or self.clock(),
                         next_job.dedupe_key,
                         None,
                     )
                 job.status = JobStatus.COMPLETED
                 job.result_data = result.result_data
                 job.error_message = None
-                job.completed_at = now
+                job.completed_at = self.clock()
                 await session.commit()
             except Exception as error:
                 await session.rollback()
-                await self._record_failure(session, job_id, error, now)
+                await self._record_failure(session, job_id, error)
 
     async def _record_failure(
-        self, session: AsyncSession, job_id: uuid.UUID, error: Exception, now: datetime
+        self, session: AsyncSession, job_id: uuid.UUID, error: Exception
     ) -> None:
         job = await session.get(Job, job_id, populate_existing=True)
         if job is None or not job.is_active or job.status != JobStatus.IN_PROGRESS:
             await session.commit()
             return
+        failed_at = self.clock()
         job.retry_count += 1
         job.error_message = f"{type(error).__name__}: {error}"
-        if job.retry_count <= len(self.retry_intervals):
+        if job.retry_count < len(self.retry_intervals):
             job.status = JobStatus.QUEUED
-            job.next_retry_at = now + timedelta(seconds=self.retry_intervals[job.retry_count - 1])
+            job.next_retry_at = failed_at + timedelta(
+                seconds=self.retry_intervals[job.retry_count - 1]
+            )
             logger.warning(
                 "Job failed, will retry job_id=%s type=%s retry_count=%d error=%s",
                 job.id,

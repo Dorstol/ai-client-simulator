@@ -22,6 +22,14 @@ class ProcessorResult(BaseModel):
 
 
 class BaseProcessor:
+    """Stateless job handler.
+
+    Delivery is at-least-once: a job may run again after a partial commit (module services commit
+    per use case), so side effects must be idempotent (dedupe keys or natural-key upserts).
+    Prefer returning follow-up jobs in ProcessorResult.next_jobs; they are enqueued atomically
+    with the completion of this job.
+    """
+
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
