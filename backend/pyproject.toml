@@ -57,7 +57,7 @@ plugins = ["pydantic.mypy"]
 exclude = ["alembic/versions"]
 
 [[tool.mypy.overrides]]
-module = ["jose", "jose.*"]
+module = ["jose", "jose.*", "yaml"]
 ignore_missing_imports = true
 
 [tool.pyright]
