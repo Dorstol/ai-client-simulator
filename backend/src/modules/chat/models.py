@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, Text
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.core.annotations import PK, CreatedAt
@@ -19,7 +19,10 @@ class MessageRole(StrEnum):
 
 class Message(Base):
     __tablename__ = "messages"
-    __table_args__ = (Index("ix_messages_order_id_deliver_at", "order_id", "deliver_at"),)
+    __table_args__ = (
+        Index("ix_messages_order_id_deliver_at", "order_id", "deliver_at"),
+        UniqueConstraint("order_id", "idempotency_key"),
+    )
 
     id: Mapped[PK]
     order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id"))
@@ -30,4 +33,6 @@ class Message(Base):
     deliver_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # Unique: a re-run of the same client_reply job can never store a second reply.
     reply_to_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("messages.id"), unique=True)
+    # Lets at-least-once job processors post a given message once; NULL keys never collide.
+    idempotency_key: Mapped[str | None]
     created_at: Mapped[CreatedAt]

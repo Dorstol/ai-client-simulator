@@ -52,6 +52,47 @@ class ChatRepository:
         await self.session.flush()
         return message
 
+    async def create_keyed(
+        self,
+        *,
+        order_id: uuid.UUID,
+        role: MessageRole,
+        content: str,
+        deliver_at: datetime,
+        created_at: datetime,
+        idempotency_key: str,
+    ) -> Message | None:
+        """Insert a message; returns None when the (order, key) message already exists."""
+        statement = (
+            insert(Message)
+            .values(
+                order_id=order_id,
+                role=role,
+                content=content,
+                deliver_at=deliver_at,
+                idempotency_key=idempotency_key,
+                created_at=created_at,
+            )
+            .on_conflict_do_nothing(index_elements=[Message.order_id, Message.idempotency_key])
+            .returning(Message)
+            .execution_options(populate_existing=True)
+        )
+        message = (await self.session.scalars(statement)).one_or_none()
+        await self.session.flush()
+        return message
+
+    async def find_by_key(self, order_id: uuid.UUID, idempotency_key: str) -> Message | None:
+        statement = select(Message).where(
+            Message.order_id == order_id, Message.idempotency_key == idempotency_key
+        )
+        return await self.session.scalar(statement.execution_options(populate_existing=True))
+
+    async def last_created_at(self, order_id: uuid.UUID, role: MessageRole) -> datetime | None:
+        statement = select(func.max(Message.created_at)).where(
+            Message.order_id == order_id, Message.role == role
+        )
+        return await self.session.scalar(statement)
+
     async def create_reply(
         self,
         *,

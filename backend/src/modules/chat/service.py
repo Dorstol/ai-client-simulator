@@ -100,21 +100,78 @@ class ChatService:
         return await self.repository.list_visible(order_id, now)
 
     async def post_client_message(
-        self, order_id: uuid.UUID, text: str, *, now: datetime, delay_seconds: int = 0
+        self,
+        order_id: uuid.UUID,
+        text: str,
+        *,
+        now: datetime,
+        delay_seconds: int = 0,
+        idempotency_key: str | None = None,
     ) -> Message:
+        if idempotency_key is not None:
+            existing = await self.repository.find_by_key(order_id, idempotency_key)
+            if existing is not None:
+                return existing
         deliver_at = await self._client_deliver_at(
             order_id, now + timedelta(seconds=max(delay_seconds, 0))
         )
-        message = await self.repository.create(
-            order_id=order_id,
-            role=MessageRole.CLIENT,
-            content=text.strip(),
-            deliver_at=deliver_at,
-            created_at=now,
+        message = await self._create(
+            order_id, MessageRole.CLIENT, text, deliver_at, now, idempotency_key
         )
+        if message is None:
+            # A concurrent run stored it first; its transaction owns the notification.
+            return await self._existing(order_id, idempotency_key)
         await self._enqueue_notification(message)
         await self.session.commit()
         return message
+
+    async def post_system_message(
+        self, order_id: uuid.UUID, text: str, *, now: datetime, idempotency_key: str | None = None
+    ) -> Message:
+        if idempotency_key is not None:
+            existing = await self.repository.find_by_key(order_id, idempotency_key)
+            if existing is not None:
+                return existing
+        message = await self._create(order_id, MessageRole.SYSTEM, text, now, now, idempotency_key)
+        if message is None:
+            return await self._existing(order_id, idempotency_key)
+        await self.session.commit()
+        return message
+
+    async def last_user_message_at(self, order_id: uuid.UUID) -> datetime | None:
+        return await self.repository.last_created_at(order_id, MessageRole.USER)
+
+    async def _create(
+        self,
+        order_id: uuid.UUID,
+        role: MessageRole,
+        text: str,
+        deliver_at: datetime,
+        created_at: datetime,
+        idempotency_key: str | None,
+    ) -> Message | None:
+        if idempotency_key is None:
+            return await self.repository.create(
+                order_id=order_id,
+                role=role,
+                content=text.strip(),
+                deliver_at=deliver_at,
+                created_at=created_at,
+            )
+        return await self.repository.create_keyed(
+            order_id=order_id,
+            role=role,
+            content=text.strip(),
+            deliver_at=deliver_at,
+            created_at=created_at,
+            idempotency_key=idempotency_key,
+        )
+
+    async def _existing(self, order_id: uuid.UUID, idempotency_key: str | None) -> Message:
+        assert idempotency_key is not None
+        existing = await self.repository.find_by_key(order_id, idempotency_key)
+        assert existing is not None
+        return existing
 
     async def transcript(self, order_id: uuid.UUID) -> list[Message]:
         return await self.repository.list_all(order_id)
