@@ -10,6 +10,8 @@ from pydantic import ValidationError
 from src.modules.library.exceptions import LibraryValidationError
 from src.modules.library.schemas import LibraryOrderCreate
 
+YAML_SUFFIXES = {".yaml", ".yml"}
+
 
 def _slug_of(raw: dict[str, object]) -> str:
     slug = raw.get("slug")
@@ -32,7 +34,9 @@ class LibraryLoader:
         orders: list[LibraryOrderCreate] = []
         files_by_slug: dict[str, Path] = {}
         errors: list[str] = []
-        for file in sorted(path.glob("*.yaml")):
+        for file in sorted(
+            p for p in path.iterdir() if p.is_file() and p.suffix.lower() in YAML_SUFFIXES
+        ):
             try:
                 order = self._load_file(file)
             except LibraryValidationError as exc:

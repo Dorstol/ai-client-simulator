@@ -36,6 +36,7 @@ class SyncResult(BaseSchema):
     inserted: int
     updated: int
     unchanged: int
+    deactivated: int
 
 
 def normalize_stacks(stacks: list[str]) -> list[str]:

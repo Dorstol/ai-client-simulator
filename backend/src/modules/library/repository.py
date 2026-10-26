@@ -22,6 +22,12 @@ class LibraryRepository:
         statement = select(LibraryOrder).where(LibraryOrder.active.is_(True))
         return list((await self.session.scalars(statement.order_by(LibraryOrder.slug))).all())
 
+    async def count_active(self) -> int:
+        statement = (
+            select(func.count()).select_from(LibraryOrder).where(LibraryOrder.active.is_(True))
+        )
+        return int(await self.session.scalar(statement) or 0)
+
     async def list_by_slugs(self, slugs: list[str]) -> list[LibraryOrder]:
         statement = select(LibraryOrder).where(LibraryOrder.slug.in_(slugs))
         return list((await self.session.scalars(statement)).all())

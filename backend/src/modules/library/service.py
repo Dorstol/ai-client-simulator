@@ -6,7 +6,7 @@ from pathlib import Path
 from beartype import beartype
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.modules.library.exceptions import LibraryOrderNotFound
+from src.modules.library.exceptions import LibraryEmptySync, LibraryOrderNotFound
 from src.modules.library.loader import LibraryLoader
 from src.modules.library.models import LibraryOrder
 from src.modules.library.repository import LibraryRepository
@@ -44,8 +44,10 @@ class LibraryService:
     async def list_active(self) -> list[LibraryOrder]:
         return await self.repository.list_active()
 
-    async def sync(self, path: Path) -> SyncResult:
+    async def sync(self, path: Path, *, allow_empty: bool = False) -> SyncResult:
         entries = self.loader.load_dir(path)
+        if not entries and not allow_empty and await self.repository.count_active() > 0:
+            raise LibraryEmptySync(str(path))
         slugs = [entry.slug for entry in entries]
         existing = {o.slug: o for o in await self.repository.list_by_slugs(slugs)}
         inserted = updated = unchanged = 0
@@ -60,6 +62,8 @@ class LibraryService:
             else:
                 updated += 1
             await self.repository.upsert(entry.slug, values)
-        await self.repository.deactivate_missing(slugs)
+        deactivated = await self.repository.deactivate_missing(slugs)
         await self.session.commit()
-        return SyncResult(inserted=inserted, updated=updated, unchanged=unchanged)
+        return SyncResult(
+            inserted=inserted, updated=updated, unchanged=unchanged, deactivated=deactivated
+        )

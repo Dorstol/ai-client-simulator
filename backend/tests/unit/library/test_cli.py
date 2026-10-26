@@ -37,7 +37,7 @@ async def test_cli_prints_sync_result(
     code = await main([str(tmp_path)], lambda: SessionContext(db_session))
 
     assert code == 0
-    assert "inserted=1 updated=0 unchanged=0" in capsys.readouterr().out
+    assert "inserted=1 updated=0 unchanged=0 deactivated=0" in capsys.readouterr().out
 
 
 async def test_cli_exits_non_zero_on_validation_error(
@@ -52,3 +52,43 @@ async def test_cli_exits_non_zero_on_validation_error(
 
     assert code == 1
     assert "order.yaml" in capsys.readouterr().err
+
+
+async def test_cli_refuses_empty_directory_with_active_rows(
+    tmp_path: Path,
+    write_order: WriteOrder,
+    db_session: AsyncSession,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source = tmp_path / "src"
+    source.mkdir()
+    write_order(source)
+    await main([str(source)], lambda: SessionContext(db_session))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    capsys.readouterr()
+
+    code = await main([str(empty)], lambda: SessionContext(db_session))
+
+    assert code == 1
+    assert "--allow-empty" in capsys.readouterr().err
+
+
+async def test_cli_allow_empty_deactivates(
+    tmp_path: Path,
+    write_order: WriteOrder,
+    db_session: AsyncSession,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source = tmp_path / "src"
+    source.mkdir()
+    write_order(source)
+    await main([str(source)], lambda: SessionContext(db_session))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    capsys.readouterr()
+
+    code = await main([str(empty), "--allow-empty"], lambda: SessionContext(db_session))
+
+    assert code == 0
+    assert "deactivated=1" in capsys.readouterr().out

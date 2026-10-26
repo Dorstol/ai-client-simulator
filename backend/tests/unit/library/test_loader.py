@@ -163,3 +163,12 @@ def test_load_reports_all_invalid_files(tmp_path: Path, write_order: WriteOrder)
 
     assert "a.yaml" in excinfo.value.message
     assert "b.yaml" in excinfo.value.message
+
+
+@pytest.mark.parametrize("filename", ["order.yml", "ORDER.YAML", "order.Yml"])
+def test_load_accepts_yml_and_uppercase_extensions(
+    tmp_path: Path, write_order: WriteOrder, filename: str
+) -> None:
+    write_order(tmp_path, filename)
+
+    assert len(LibraryLoader().load_dir(tmp_path)) == 1

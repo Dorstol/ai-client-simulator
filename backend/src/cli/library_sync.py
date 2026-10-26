@@ -9,7 +9,7 @@ from pathlib import Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import session_factory
-from src.modules.library.exceptions import LibraryValidationError
+from src.modules.library.exceptions import LibraryEmptySync, LibraryValidationError
 from src.modules.library.repository import LibraryRepository
 from src.modules.library.service import LibraryService
 
@@ -20,15 +20,20 @@ async def main(
     argv: list[str],
     factory: Callable[[], AbstractAsyncContextManager[AsyncSession]] = session_factory,
 ) -> int:
-    path = Path(argv[0]) if argv else DEFAULT_PATH
+    allow_empty = "--allow-empty" in argv
+    positional = [arg for arg in argv if arg != "--allow-empty"]
+    path = Path(positional[0]) if positional else DEFAULT_PATH
     async with factory() as session:
         service = LibraryService(session, LibraryRepository(session))
         try:
-            result = await service.sync(path)
-        except LibraryValidationError as exc:
+            result = await service.sync(path, allow_empty=allow_empty)
+        except (LibraryValidationError, LibraryEmptySync) as exc:
             print(exc.message, file=sys.stderr)
             return 1
-    print(f"inserted={result.inserted} updated={result.updated} unchanged={result.unchanged}")
+    print(
+        f"inserted={result.inserted} updated={result.updated} "
+        f"unchanged={result.unchanged} deactivated={result.deactivated}"
+    )
     return 0
 
 
