@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from beartype import beartype
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -20,19 +22,84 @@ def register_exception_handlers(application: FastAPI) -> None:
     application.add_exception_handler(AppException, app_exception_handler)
 
 
+# OpenAPI documents are arbitrary JSON; their shape is only known at runtime.
+JsonDict = dict[str, Any]
+
+
+def _resolve(schema: JsonDict, components: JsonDict) -> JsonDict:
+    ref: str | None = schema.get("$ref")
+    if ref:
+        resolved: JsonDict | None = components.get(ref.rsplit("/", 1)[-1])
+        if resolved:
+            return resolved
+    return schema
+
+
+def _describe_schema(schema: JsonDict, components: JsonDict, depth: int = 0) -> str:
+    schema = _resolve(schema, components)
+    variants: list[JsonDict] | None = schema.get("anyOf") or schema.get("oneOf")
+    if variants:
+        return " | ".join(_describe_schema(v, components, depth) for v in variants)
+    kind: str | None = schema.get("type")
+    items: JsonDict | None = schema.get("items")
+    if kind == "array":
+        inner = _describe_schema(items, components, depth) if items else "any"
+        return f"array[{inner}]"
+    properties: JsonDict | None = schema.get("properties")
+    if kind == "object" and properties and depth < 3:
+        required_names: list[str] = schema.get("required", [])
+        fields = ", ".join(
+            f"{name}{'' if name in required_names else '?'}: "
+            f"{_describe_schema(prop, components, depth + 1)}"
+            for name, prop in properties.items()
+        )
+        return "{" + fields + "}"
+    enum: list[Any] | None = schema.get("enum")
+    if enum:
+        return "enum(" + ", ".join(str(v) for v in enum) + ")"
+    return kind or "any"
+
+
+def _content_lines(content: JsonDict, components: JsonDict, indent: str) -> list[str]:
+    lines: list[str] = []
+    for media_type, media in content.items():
+        schema: JsonDict | None = media.get("schema")
+        described = _describe_schema(schema, components) if schema else "any"
+        lines.append(f"{indent}`{media_type}`: `{described}`")
+    return lines
+
+
 @beartype
 def render_llms_txt(application: FastAPI) -> str:
-    schema = application.openapi()
+    schema: JsonDict = application.openapi()
+    components: JsonDict = schema.get("components", {}).get("schemas", {})
     lines = [f"# {schema['info']['title']}", "", "API documentation for LLM clients.", ""]
     for path, operations in schema["paths"].items():
         for method, operation in operations.items():
-            summary = operation.get("summary", "")
-            description = operation.get("description", "")
             lines.append(f"## {method.upper()} {path}")
-            if summary:
-                lines.append(summary)
-            if description and description != summary:
-                lines.append(description)
+            for text in (operation.get("summary"), operation.get("description")):
+                if text:
+                    lines.append(text)
+            parameters = operation.get("parameters", [])
+            if parameters:
+                lines += ["", "Parameters:"]
+                for param in parameters:
+                    param_schema = _describe_schema(param.get("schema", {}), components)
+                    required = "required" if param.get("required") else "optional"
+                    lines.append(
+                        f"- `{param['name']}` ({param['in']}, {required}): `{param_schema}`"
+                    )
+            body = operation.get("requestBody")
+            if body:
+                required = "required" if body.get("required") else "optional"
+                lines += ["", f"Request body ({required}):"]
+                lines += _content_lines(body.get("content", {}), components, "- ")
+            responses = operation.get("responses", {})
+            if responses:
+                lines += ["", "Responses:"]
+                for status, response in responses.items():
+                    lines.append(f"- `{status}`: {response.get('description', '')}")
+                    lines += _content_lines(response.get("content", {}), components, "  - ")
             lines.append("")
     return "\n".join(lines)
 
@@ -41,6 +108,6 @@ app = FastAPI(title="Freelance Simulator")
 register_exception_handlers(app)
 
 
-@app.get("/llms.txt", response_class=PlainTextResponse, include_in_schema=True)
+@app.get("/llms.txt", response_class=PlainTextResponse, include_in_schema=False)
 async def llms_txt() -> PlainTextResponse:
     return PlainTextResponse(render_llms_txt(app), media_type="text/markdown")
