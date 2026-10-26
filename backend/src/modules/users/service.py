@@ -75,9 +75,11 @@ class AuthService:
         if stored.refresh_token_expires_at <= datetime.now(UTC):
             raise RefreshInvalid()
         pair, access_exp, refresh_exp = self._issue(email)
-        await self.tokens.rotate(
-            stored, pair.access_token, access_exp, pair.refresh_token, refresh_exp
+        rotated = await self.tokens.rotate_if_current(
+            refresh_token, pair.access_token, access_exp, pair.refresh_token, refresh_exp
         )
+        if rotated is None:
+            raise RefreshInvalid()
         await self.session.commit()
         return pair
 

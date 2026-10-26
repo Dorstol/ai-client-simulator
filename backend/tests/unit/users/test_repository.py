@@ -55,3 +55,18 @@ async def test_token_repo_delete_for_user_removes_all(
 
     assert await token_repo.get_by_refresh_token("ref1") is None
     assert await token_repo.get_by_access_token("acc2") is None
+
+
+async def test_rotate_if_current_succeeds_once_then_returns_none(
+    user_repo: UserRepository, token_repo: UserTokenRepository
+) -> None:
+    user = await user_repo.upsert_by_email("a@example.com", "A", None, "g-1")
+    now = datetime.now(UTC)
+    await token_repo.create(user.id, "acc", now, "ref", now)
+
+    first = await token_repo.rotate_if_current("ref", "acc2", now, "ref2", now)
+    second = await token_repo.rotate_if_current("ref", "acc3", now, "ref3", now)
+
+    assert first is not None and first.refresh_token == "ref2"
+    assert second is None
+    assert await token_repo.get_by_access_token("acc3") is None

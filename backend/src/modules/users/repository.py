@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 
 from beartype import beartype
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -71,20 +71,27 @@ class UserTokenRepository:
             select(UserToken).where(UserToken.access_token == access_token)
         )
 
-    async def rotate(
+    async def rotate_if_current(
         self,
-        token: UserToken,
+        old_refresh_token: str,
         access_token: str,
         expires_at: datetime,
         refresh_token: str,
         refresh_token_expires_at: datetime,
-    ) -> UserToken:
-        token.access_token = access_token
-        token.expires_at = expires_at
-        token.refresh_token = refresh_token
-        token.refresh_token_expires_at = refresh_token_expires_at
-        await self.session.flush()
-        return token
+    ) -> UserToken | None:
+        statement = (
+            update(UserToken)
+            .where(UserToken.refresh_token == old_refresh_token)
+            .values(
+                access_token=access_token,
+                expires_at=expires_at,
+                refresh_token=refresh_token,
+                refresh_token_expires_at=refresh_token_expires_at,
+            )
+            .returning(UserToken)
+            .execution_options(populate_existing=True)
+        )
+        return (await self.session.scalars(statement)).one_or_none()
 
     async def delete_for_user(self, user_id: uuid.UUID) -> None:
         await self.session.execute(delete(UserToken).where(UserToken.user_id == user_id))

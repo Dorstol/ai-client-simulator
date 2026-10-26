@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.modules.users.exceptions import AccessTokenInvalid, RefreshInvalid
 from src.modules.users.models import User
+from src.modules.users.repository import UserTokenRepository
 from src.modules.users.schemas import GoogleProfile
 from src.modules.users.service import AuthService, UserService
 
@@ -121,3 +122,20 @@ async def test_user_service_get_returns_user_or_none(
 
     assert (await user_service.get(user.id)) == user
     assert await user_service.get(uuid.uuid4()) is None
+
+
+async def test_refresh_with_stale_read_still_fails_when_token_already_rotated(
+    auth_service: AuthService, token_repo: UserTokenRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pair = await auth_service.exchange_code("c1")
+    stale = await token_repo.get_by_refresh_token(pair.refresh_token)
+    with freeze_time(datetime.now(UTC) + timedelta(seconds=5)):
+        winner = await auth_service.refresh(pair.refresh_token)
+    monkeypatch.setattr(token_repo, "get_by_refresh_token", AsyncMock(return_value=stale))
+
+    with pytest.raises(RefreshInvalid):
+        await auth_service.refresh(pair.refresh_token)
+
+    assert (await auth_service.authenticate(winner.access_token)).email == "ada@example.com"
+    with pytest.raises(AccessTokenInvalid):
+        await auth_service.authenticate(pair.access_token)
