@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 from src.core.config import settings
 from src.core.jobs import models as jobs_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.core.models import Base
+from src.modules.chat import models as chat_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.library import models as library_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.orders import models as orders_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.profiles import models as profiles_models  # noqa: F401  # pyright: ignore[reportUnusedImport]

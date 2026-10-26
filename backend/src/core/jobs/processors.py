@@ -40,8 +40,8 @@ class BaseProcessor:
 PROCESSOR_MAP: dict[str, type[BaseProcessor]] = {}
 
 
-def register_processor(job_type: str) -> Callable[[type[BaseProcessor]], type[BaseProcessor]]:
-    def decorator(processor_cls: type[BaseProcessor]) -> type[BaseProcessor]:
+def register_processor[P: BaseProcessor](job_type: str) -> Callable[[type[P]], type[P]]:
+    def decorator(processor_cls: type[P]) -> type[P]:
         PROCESSOR_MAP[job_type] = processor_cls
         return processor_cls
 

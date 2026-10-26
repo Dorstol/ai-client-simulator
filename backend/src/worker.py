@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+import src.modules.chat.processors  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.core.database import session_factory
 from src.core.jobs.worker import Worker
 

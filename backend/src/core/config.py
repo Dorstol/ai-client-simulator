@@ -16,6 +16,9 @@ class Settings(BaseSettings):
 
     llm_model: str = "claude-haiku-5-5"
     anthropic_api_key: str = ""
+    max_chat_messages: int = 60
+    client_reply_min_delay_seconds: int = 15
+    client_reply_max_delay_seconds: int = 1800
 
     google_client_id: str = ""
     google_client_secret: str = ""
