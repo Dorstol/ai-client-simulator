@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 
 from beartype import beartype
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,7 +37,9 @@ class ProfileRepository:
         statement = (
             insert(Profile)
             .values(user_id=user_id, **values)
-            .on_conflict_do_update(index_elements=[Profile.user_id], set_=values)
+            .on_conflict_do_update(
+                index_elements=[Profile.user_id], set_=values | {"updated_at": func.now()}
+            )
             .returning(Profile)
             .execution_options(populate_existing=True)
         )

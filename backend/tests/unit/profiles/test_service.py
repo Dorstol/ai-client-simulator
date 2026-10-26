@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.modules.profiles.exceptions import ProfileInvalid
 from src.modules.profiles.models import Grade, Profile, Specialty
@@ -70,3 +71,15 @@ async def test_stacks_are_normalized_lowercase_and_deduplicated(
     )
 
     assert profile.stacks == ["python", "fastapi", "vue"]
+
+
+async def test_upsert_refreshes_updated_at_on_conflict(
+    profile_service: ProfileService, sample_user_id: uuid.UUID, db_session: AsyncSession
+) -> None:
+    first = await profile_service.upsert(sample_user_id, make_update())
+    past = datetime(2000, 1, 1, tzinfo=UTC)
+    await db_session.execute(update(Profile).where(Profile.id == first.id).values(updated_at=past))
+
+    second = await profile_service.upsert(sample_user_id, make_update(bio="Changed"))
+
+    assert second.updated_at > past
