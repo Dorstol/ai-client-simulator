@@ -141,3 +141,7 @@ def test_default_client_uses_settings_model_and_bounded_timeout() -> None:
     assert client.model == settings.llm_model
     assert client.sdk.timeout == REQUEST_TIMEOUT_SECONDS
     assert get_llm_client() is get_llm_client()
+
+
+def test_default_client_disables_sdk_retries() -> None:
+    assert LLMClient().sdk.max_retries == 0

@@ -14,8 +14,10 @@ from src.core.exceptions import AppException
 
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
-# The SDK default (10 min, retried twice) would pin a worker slot; jobs retry on failure anyway.
+# One bounded attempt per call: the SDK default (10 min, 2 extra attempts) would pin a worker
+# slot, and the job queue already retries failed jobs with backoff.
 REQUEST_TIMEOUT_SECONDS = 60.0
+SDK_MAX_RETRIES = 0
 
 # A refusal is a policy decline and max_tokens means a cut-off (usually invalid) JSON reply;
 # neither is usable, so callers get an error and the job retries.
@@ -52,7 +54,9 @@ class LLMClient:
         effort: Effort = "low",
     ) -> None:
         self.sdk = sdk or AsyncAnthropic(
-            api_key=settings.anthropic_api_key or None, timeout=REQUEST_TIMEOUT_SECONDS
+            api_key=settings.anthropic_api_key or None,
+            timeout=REQUEST_TIMEOUT_SECONDS,
+            max_retries=SDK_MAX_RETRIES,
         )
         self.model = model or settings.llm_model
         self.effort: Effort = effort

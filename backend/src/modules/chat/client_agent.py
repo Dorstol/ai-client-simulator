@@ -23,7 +23,9 @@ DEFAULT_DELAY_SECONDS = 60
 TERMS_STATUSES = frozenset({OrderStatus.NEGOTIATING, OrderStatus.AGREED})
 
 FENCED = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
-TAG = re.compile(rf"<\s*/?\s*{USER_TAG}\s*>", re.IGNORECASE)
+# Swapping every angle bracket (not stripping tags) means no tag of any spelling, nesting or
+# attribute form can be rebuilt inside the wrapper.
+NEUTRAL_BRACKETS = str.maketrans({"<": "‹", ">": "›"})
 INT = TypeAdapter(int)
 
 
@@ -34,7 +36,7 @@ class _RawReply(BaseModel):
 
 
 def _wrap_user(content: str) -> str:
-    return f"<{USER_TAG}>\n{TAG.sub('', content)}\n</{USER_TAG}>"
+    return f"<{USER_TAG}>\n{content.translate(NEUTRAL_BRACKETS)}\n</{USER_TAG}>"
 
 
 def _to_llm_messages(history: list[Message]) -> list[LLMMessage]:
@@ -127,7 +129,12 @@ class ClientAgent:
     def _accepted_terms(
         self, order: Order, library_order: LibraryOrder, parsed: _RawReply | None
     ) -> AgreedTerms | None:
-        if parsed is None or parsed.agreed_terms is None or order.status not in TERMS_STATUSES:
+        if parsed is None or parsed.agreed_terms is None:
+            return None
+        if order.status not in TERMS_STATUSES:
+            logger.warning(
+                "Dropped agreed terms, order is not negotiating or agreed order_id=%s", order.id
+            )
             return None
         terms = _terms(parsed.agreed_terms)
         if terms is None or not _within_bounds(terms, library_order):

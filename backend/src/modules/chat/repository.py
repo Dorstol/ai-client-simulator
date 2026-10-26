@@ -121,13 +121,13 @@ class ChatRepository:
         )
         return list((await self.session.scalars(statement)).all())
 
-    async def list_visible(
-        self, order_id: uuid.UUID, now: datetime, after: datetime | None
-    ) -> list[Message]:
-        statement = select(Message).where(Message.order_id == order_id, Message.deliver_at <= now)
-        if after is not None:
-            statement = statement.where(Message.deliver_at > after)
-        return list((await self.session.scalars(statement.order_by(*DELIVERY_ORDER))).all())
+    async def list_visible(self, order_id: uuid.UUID, now: datetime) -> list[Message]:
+        statement = (
+            select(Message)
+            .where(Message.order_id == order_id, Message.deliver_at <= now)
+            .order_by(*DELIVERY_ORDER)
+        )
+        return list((await self.session.scalars(statement)).all())
 
     async def list_all(self, order_id: uuid.UUID) -> list[Message]:
         statement = select(Message).where(Message.order_id == order_id).order_by(*DELIVERY_ORDER)

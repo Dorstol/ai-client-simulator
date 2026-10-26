@@ -70,30 +70,6 @@ async def test_get_messages_returns_visible_messages_only(
     assert body[0]["id"] == str(shown.id)
 
 
-async def test_get_messages_after_filters_older_messages(
-    client: AsyncClient, chat_service: ChatService, make_order: MakeOrder
-) -> None:
-    order = await make_order(OrderStatus.NEGOTIATING)
-    now = datetime.now(UTC)
-    old = await chat_service.post_client_message(order.id, "old", now=now - timedelta(hours=2))
-    new = await chat_service.post_client_message(order.id, "new", now=now - timedelta(hours=1))
-
-    response = await client.get(
-        messages_url(order.id), params={"after": old.deliver_at.isoformat()}
-    )
-
-    assert response.status_code == 200
-    assert [m["id"] for m in response.json()] == [str(new.id)]
-
-
-async def test_get_messages_rejects_naive_after(client: AsyncClient, make_order: MakeOrder) -> None:
-    order = await make_order(OrderStatus.NEGOTIATING)
-
-    response = await client.get(messages_url(order.id), params={"after": "2026-10-26T12:00:00"})
-
-    assert response.status_code == 422
-
-
 async def test_foreign_or_missing_order_is_404(
     client: AsyncClient, make_order: MakeOrder, make_user: MakeUser
 ) -> None:
@@ -148,4 +124,3 @@ async def test_llms_txt_documents_message_routes() -> None:
 
     assert "## GET /api/v1/orders/{order_id}/messages" in response.text
     assert "## POST /api/v1/orders/{order_id}/messages" in response.text
-    assert "`after` (query, optional)" in response.text

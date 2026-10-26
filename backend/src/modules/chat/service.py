@@ -94,15 +94,10 @@ class ChatService:
         return message
 
     async def visible_messages(
-        self,
-        order_id: uuid.UUID,
-        user_id: uuid.UUID,
-        *,
-        now: datetime,
-        after: datetime | None = None,
+        self, order_id: uuid.UUID, user_id: uuid.UUID, *, now: datetime
     ) -> list[Message]:
         await self.order_service.get(order_id, user_id)
-        return await self.repository.list_visible(order_id, now, after)
+        return await self.repository.list_visible(order_id, now)
 
     async def post_client_message(
         self, order_id: uuid.UUID, text: str, *, now: datetime, delay_seconds: int = 0
@@ -151,6 +146,10 @@ class ChatService:
             return None
         library_order = await self.library_service.get(order.library_order_id)
         history = await self.repository.history_until(trigger)
+        # Reads only: end the transaction so the connection is not idle in transaction during the
+        # LLM call. Sessions use expire_on_commit=False, so the loaded objects stay usable; the
+        # reply, its notification and the terms are still written in one transaction below.
+        await self.session.commit()
         reply = await self.agent.reply(order, library_order, history)
         deliver_at = await self._client_deliver_at(
             order_id, now + timedelta(seconds=reply.delay_seconds)

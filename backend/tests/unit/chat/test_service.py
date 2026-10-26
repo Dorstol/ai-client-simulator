@@ -188,7 +188,7 @@ async def test_client_message_is_hidden_until_deliver_at(
     assert [m.id for m in at] == [posted.id]
 
 
-async def test_visible_messages_are_ordered_and_filtered_by_after(
+async def test_visible_messages_are_ordered_by_delivery(
     chat_service: ChatService, make_order: MakeOrder
 ) -> None:
     order = await make_order(OrderStatus.NEGOTIATING)
@@ -200,16 +200,8 @@ async def test_visible_messages_are_ordered_and_filtered_by_after(
     now = NOW + timedelta(minutes=5)
 
     everything = await chat_service.visible_messages(order.id, order.user_id, now=now)
-    newer = await chat_service.visible_messages(
-        order.id, order.user_id, now=now, after=second.deliver_at
-    )
-    after_first = await chat_service.visible_messages(
-        order.id, order.user_id, now=now, after=first.deliver_at
-    )
 
     assert [m.id for m in everything] == [first.id, second.id, client.id]
-    assert [m.id for m in newer] == [client.id]
-    assert [m.id for m in after_first] == [second.id, client.id]
 
 
 async def test_transcript_includes_undelivered_messages(
@@ -262,6 +254,31 @@ async def test_reply_is_stored_with_clamped_delay_and_notification(
     [notify] = await jobs_of_type(db_session, NOTIFY_CLIENT_MESSAGE_JOB)
     assert notify.run_at == reply.deliver_at
     assert notify.dedupe_key == f"notify_msg:{reply.id}"
+
+
+async def test_llm_is_called_outside_a_database_transaction(
+    chat_service: ChatService,
+    db_session: AsyncSession,
+    llm: AsyncMock,
+    order_service: OrderService,
+    make_order: MakeOrder,
+) -> None:
+    order = await make_order(OrderStatus.NEGOTIATING)
+    trigger = await send(chat_service, order)
+    open_during_call: list[bool] = []
+
+    async def record_transaction_state(*_: object, **__: object) -> str:
+        open_during_call.append(db_session.in_transaction())
+        return reply_json("Deal!", agreed_terms=IN_BOUNDS_TERMS)
+
+    llm.complete.side_effect = record_transaction_state
+
+    reply = await generate(chat_service, order, trigger, at=timedelta(seconds=5))
+
+    assert open_during_call == [False]
+    assert reply is not None
+    assert not db_session.in_transaction()
+    assert (await order_service.get(order.id, order.user_id)).status == OrderStatus.AGREED
 
 
 async def test_generating_twice_for_the_same_message_creates_one_reply(
