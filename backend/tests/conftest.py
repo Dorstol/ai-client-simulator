@@ -1,0 +1,44 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+from src.core.config import settings
+
+
+@pytest.fixture(scope="session")
+async def test_engine() -> AsyncIterator[AsyncEngine]:
+    admin = create_async_engine(
+        settings.model_copy(update={"postgres_db": "postgres"}).database_url,
+        isolation_level="AUTOCOMMIT",
+    )
+    async with admin.connect() as conn:
+        exists = await conn.scalar(
+            text("SELECT 1 FROM pg_database WHERE datname = :name"),
+            {"name": settings.postgres_test_db},
+        )
+        if not exists:
+            await conn.execute(text(f'CREATE DATABASE "{settings.postgres_test_db}"'))
+    await admin.dispose()
+
+    engine = create_async_engine(settings.test_database_url)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def db_session(test_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    async with test_engine.connect() as connection:
+        transaction = await connection.begin()
+        session = AsyncSession(
+            bind=connection,
+            join_transaction_mode="create_savepoint",
+            expire_on_commit=False,
+        )
+        try:
+            yield session
+        finally:
+            await session.close()
+            await transaction.rollback()
