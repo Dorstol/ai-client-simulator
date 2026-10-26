@@ -1,0 +1,20 @@
+from __future__ import annotations
+
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.database import get_session
+from src.modules.library.dependencies import get_library_service
+from src.modules.library.service import LibraryService
+from src.modules.orders.repository import OrderRepository
+from src.modules.orders.service import OrderService
+from src.modules.profiles.dependencies import get_profile_service
+from src.modules.profiles.service import ProfileService
+
+
+async def get_order_service(
+    session: AsyncSession = Depends(get_session),
+    library_service: LibraryService = Depends(get_library_service),
+    profile_service: ProfileService = Depends(get_profile_service),
+) -> OrderService:
+    return OrderService(session, OrderRepository(session), library_service, profile_service)

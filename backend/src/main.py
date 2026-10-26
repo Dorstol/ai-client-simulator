@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from src.core.exceptions import AppException
+from src.modules.orders.router import router as orders_router
 from src.modules.profiles.router import router as profiles_router
 from src.modules.users.router import router as users_router
 
@@ -110,6 +111,7 @@ app = FastAPI(title="Freelance Simulator")
 register_exception_handlers(app)
 app.include_router(users_router, prefix="/api/v1")
 app.include_router(profiles_router, prefix="/api/v1")
+app.include_router(orders_router, prefix="/api/v1")
 
 
 @app.get("/llms.txt", response_class=PlainTextResponse, include_in_schema=False)
