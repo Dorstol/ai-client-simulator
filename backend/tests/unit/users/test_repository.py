@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from src.modules.users.models import User
+from src.modules.users.repository import UserRepository, UserTokenRepository
+
+
+async def test_upsert_by_email_inserts_new_user(user_repo: UserRepository) -> None:
+    user = await user_repo.upsert_by_email("a@example.com", "A", "pic", "g-1")
+
+    assert user.id is not None
+    assert user.email == "a@example.com"
+    assert user.locale == "en"
+
+
+async def test_upsert_by_email_updates_existing_row(
+    user_repo: UserRepository, db_session: AsyncSession
+) -> None:
+    first = await user_repo.upsert_by_email("a@example.com", "A", "pic", "g-1")
+    second = await user_repo.upsert_by_email("a@example.com", "A2", "pic2", "g-1")
+
+    count = await db_session.scalar(select(func.count()).select_from(User))
+    assert count == 1
+    assert second.id == first.id
+    assert (second.name, second.picture) == ("A2", "pic2")
+
+
+async def test_token_repo_creates_and_finds_by_refresh_token(
+    user_repo: UserRepository, token_repo: UserTokenRepository
+) -> None:
+    user = await user_repo.upsert_by_email("a@example.com", "A", None, "g-1")
+    now = datetime.now(UTC)
+
+    await token_repo.create(
+        user.id, "acc", now + timedelta(hours=1), "ref", now + timedelta(days=1)
+    )
+
+    found = await token_repo.get_by_refresh_token("ref")
+    assert found is not None and found.user_id == user.id
+    assert await token_repo.get_by_refresh_token("nope") is None
+
+
+async def test_token_repo_delete_for_user_removes_all(
+    user_repo: UserRepository, token_repo: UserTokenRepository
+) -> None:
+    user = await user_repo.upsert_by_email("a@example.com", "A", None, "g-1")
+    now = datetime.now(UTC)
+    await token_repo.create(user.id, "acc1", now, "ref1", now)
+    await token_repo.create(user.id, "acc2", now, "ref2", now)
+
+    await token_repo.delete_for_user(user.id)
+
+    assert await token_repo.get_by_refresh_token("ref1") is None
+    assert await token_repo.get_by_access_token("acc2") is None

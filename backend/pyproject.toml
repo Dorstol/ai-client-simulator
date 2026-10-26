@@ -56,7 +56,14 @@ python_version = "3.12"
 plugins = ["pydantic.mypy"]
 exclude = ["alembic/versions"]
 
+[[tool.mypy.overrides]]
+module = ["jose", "jose.*"]
+ignore_missing_imports = true
+
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
 include = ["src", "tests", "alembic"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]

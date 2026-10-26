@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from beartype import beartype
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.modules.users.models import User, UserToken
+
+
+@beartype
+class UserRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def upsert_by_email(
+        self, email: str, name: str, picture: str | None, google_id: str
+    ) -> User:
+        statement = (
+            insert(User)
+            .values(email=email, name=name, picture=picture, google_id=google_id)
+            .on_conflict_do_update(
+                index_elements=[User.email],
+                set_={"name": name, "picture": picture, "google_id": google_id},
+            )
+            .returning(User)
+            .execution_options(populate_existing=True)
+        )
+        user = (await self.session.scalars(statement)).one()
+        await self.session.flush()
+        return user
+
+    async def get(self, user_id: uuid.UUID) -> User | None:
+        return await self.session.get(User, user_id)
+
+
+@beartype
+class UserTokenRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def create(
+        self,
+        user_id: uuid.UUID,
+        access_token: str,
+        expires_at: datetime,
+        refresh_token: str,
+        refresh_token_expires_at: datetime,
+    ) -> UserToken:
+        token = UserToken(
+            user_id=user_id,
+            access_token=access_token,
+            expires_at=expires_at,
+            refresh_token=refresh_token,
+            refresh_token_expires_at=refresh_token_expires_at,
+        )
+        self.session.add(token)
+        await self.session.flush()
+        return token
+
+    async def get_by_refresh_token(self, refresh_token: str) -> UserToken | None:
+        return await self.session.scalar(
+            select(UserToken).where(UserToken.refresh_token == refresh_token)
+        )
+
+    async def get_by_access_token(self, access_token: str) -> UserToken | None:
+        return await self.session.scalar(
+            select(UserToken).where(UserToken.access_token == access_token)
+        )
+
+    async def rotate(
+        self,
+        token: UserToken,
+        access_token: str,
+        expires_at: datetime,
+        refresh_token: str,
+        refresh_token_expires_at: datetime,
+    ) -> UserToken:
+        token.access_token = access_token
+        token.expires_at = expires_at
+        token.refresh_token = refresh_token
+        token.refresh_token_expires_at = refresh_token_expires_at
+        await self.session.flush()
+        return token
+
+    async def delete_for_user(self, user_id: uuid.UUID) -> None:
+        await self.session.execute(delete(UserToken).where(UserToken.user_id == user_id))
+        await self.session.flush()

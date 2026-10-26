@@ -52,3 +52,7 @@ def test_llms_txt_documents_paths_parameters_body_and_responses() -> None:
     assert "title" in text and "budget_cents" in text
     assert "201" in text and "200" in text
     assert "ProbeResponse" in text or "id" in text
+
+
+def test_real_app_llms_txt_documents_auth_me() -> None:
+    assert "/api/v1/auth/me" in render_llms_txt(app)

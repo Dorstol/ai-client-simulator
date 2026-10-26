@@ -6,6 +6,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from src.core.config import settings
+from src.core.models import Base
+from src.modules.users import models as users_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 
 @pytest.fixture(scope="session")
@@ -24,6 +26,9 @@ async def test_engine() -> AsyncIterator[AsyncEngine]:
     await admin.dispose()
 
     engine = create_async_engine(settings.test_database_url)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
     yield engine
     await engine.dispose()
 

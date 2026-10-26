@@ -7,6 +7,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 from src.core.config import settings
 from src.core.models import Base
+from src.modules.users import models as users_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 target_metadata = Base.metadata
 
