@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from src.core.config import settings
 from src.core.models import Base
+from src.modules.profiles import models as profiles_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.users import models as users_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 
