@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.modules.library.service import LibraryService
-from src.modules.orders.brief_renderer import BriefRenderer
+from src.modules.orders.brief_renderer import BriefRenderer, order_seed
 from src.modules.orders.exceptions import (
     FailReasonRequired,
     InvalidOrderTransition,
@@ -56,7 +56,7 @@ class OrderService:
             raise LibraryOrderUnavailable()
         if await self.profile_service.get(user_id) is None:
             raise ProfileRequired()
-        seed = f"{user_id}:{library_order_id}"
+        seed = order_seed(user_id, library_order_id)
         limit = settings.max_parallel_orders
         await self.repository.acquire_user_lock(user_id)
         if await self.repository.count_active(user_id) >= limit:

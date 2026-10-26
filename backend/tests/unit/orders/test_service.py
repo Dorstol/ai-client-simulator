@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
+from src.modules.orders.brief_renderer import BriefRenderer, order_seed
 from src.modules.orders.exceptions import (
     FailReasonRequired,
     InvalidOrderTransition,
@@ -351,3 +352,14 @@ async def test_record_terms_does_not_overwrite_concurrently_expired_order(
     monkeypatch.undo()
     fresh = await order_service.get(order.id, user_id)
     assert fresh.status == OrderStatus.EXPIRED and fresh.agreed_price_cents is None
+
+
+async def test_apply_renders_with_order_seed(
+    order_service: OrderService, user_id: uuid.UUID, make_library_order: MakeLibraryOrder
+) -> None:
+    entry = await make_library_order()
+
+    order = await order_service.apply(user_id, entry.id, now=NOW)
+
+    seed = order_seed(user_id, entry.id)
+    assert order.title == BriefRenderer().render(entry.title_template, entry.placeholders, seed)

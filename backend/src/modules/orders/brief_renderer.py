@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import uuid
 
 from beartype import beartype
 
@@ -18,6 +19,11 @@ SURNAMES = [
 ]  # fmt: skip
 
 TOKEN = re.compile(r"\{\{|\}\}|\{(\w+)\}")
+
+
+@beartype
+def order_seed(user_id: uuid.UUID, library_order_id: uuid.UUID) -> str:
+    return f"{user_id}:{library_order_id}"
 
 
 def _stable_index(seed: str, key: str, size: int) -> int:
