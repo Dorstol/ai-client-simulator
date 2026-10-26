@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import NoReturn
 
 from beartype import beartype
 from sqlalchemy.exc import IntegrityError
@@ -57,9 +58,11 @@ class OrderService:
             raise ProfileRequired()
         seed = f"{user_id}:{library_order_id}"
         limit = settings.max_parallel_orders
+        await self.repository.acquire_user_lock(user_id)
+        if await self.repository.count_active(user_id) >= limit:
+            raise ParallelOrderLimitReached(limit)
         try:
-            # The savepoint undoes the insert when the limit check fails or the unique
-            # constraint trips, leaving the caller's transaction usable.
+            # The savepoint keeps the caller's transaction usable after a unique violation.
             async with self.session.begin_nested():
                 order = await self.repository.create(
                     user_id=user_id,
@@ -69,8 +72,6 @@ class OrderService:
                     brief=self.renderer.render(entry.brief_template, entry.placeholders, seed),
                     created_at=now,
                 )
-                if await self.repository.count_active(user_id) > limit:
-                    raise ParallelOrderLimitReached(limit)
         except IntegrityError as exc:
             if UNIQUE_CONSTRAINT in str(exc.orig):
                 raise OrderAlreadyTaken() from exc
@@ -104,9 +105,17 @@ class OrderService:
         _ensure_allowed(order.status, to)
         if to == OrderStatus.FAILED and fail_reason is None:
             raise FailReasonRequired()
-        updated = await self.repository.set_status(order_id, to, fail_reason)
+        updated = await self.repository.set_status(order_id, order.status, to, fail_reason)
+        if updated is None:
+            await self._raise_stale(order_id, to)
         await self.session.commit()
         return updated
+
+    async def _raise_stale(self, order_id: uuid.UUID, to: OrderStatus) -> NoReturn:
+        current = await self.repository.get(order_id)
+        if current is None:
+            raise OrderNotFound()
+        raise InvalidOrderTransition(current.status.value, to.value)
 
     async def record_terms(
         self,
@@ -121,7 +130,13 @@ class OrderService:
         if order.status != OrderStatus.AGREED:
             _ensure_allowed(order.status, OrderStatus.AGREED)
         updated = await self.repository.set_terms(
-            order_id, OrderStatus.AGREED, price_cents, deadline_days, scope
+            order_id,
+            {OrderStatus.NEGOTIATING, OrderStatus.AGREED},
+            price_cents,
+            deadline_days,
+            scope,
         )
+        if updated is None:
+            await self._raise_stale(order_id, OrderStatus.AGREED)
         await self.session.commit()
         return updated

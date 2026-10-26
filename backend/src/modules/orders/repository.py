@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 
 from beartype import beartype
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.modules.orders.models import ACTIVE_STATUSES, FailReason, Order, OrderStatus
@@ -38,11 +38,23 @@ class OrderRepository:
         await self.session.flush()
         return order
 
+    async def acquire_user_lock(self, user_id: uuid.UUID) -> None:
+        # Transaction-scoped; serializes every per-user cap/quota check that takes it.
+        key = int.from_bytes(user_id.bytes[:8], "big", signed=True)
+        await self.session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+
     async def get(self, order_id: uuid.UUID) -> Order | None:
-        return await self.session.get(Order, order_id)
+        statement = (
+            select(Order).where(Order.id == order_id).execution_options(populate_existing=True)
+        )
+        return await self.session.scalar(statement)
 
     async def get_for_user(self, order_id: uuid.UUID, user_id: uuid.UUID) -> Order | None:
-        statement = select(Order).where(Order.id == order_id, Order.user_id == user_id)
+        statement = (
+            select(Order)
+            .where(Order.id == order_id, Order.user_id == user_id)
+            .execution_options(populate_existing=True)
+        )
         return await self.session.scalar(statement)
 
     async def list_for_user(self, user_id: uuid.UUID) -> list[Order]:
@@ -72,39 +84,46 @@ class OrderRepository:
         return int(await self.session.scalar(statement) or 0)
 
     async def set_status(
-        self, order_id: uuid.UUID, status: OrderStatus, fail_reason: FailReason | None
-    ) -> Order:
+        self,
+        order_id: uuid.UUID,
+        expected: OrderStatus,
+        status: OrderStatus,
+        fail_reason: FailReason | None,
+    ) -> Order | None:
         values: dict[str, object] = {"status": status}
         if fail_reason is not None:
             values["fail_reason"] = fail_reason
-        return await self._update(order_id, values)
+        return await self._update_if(order_id, {expected}, values)
 
     async def set_terms(
         self,
         order_id: uuid.UUID,
-        status: OrderStatus,
+        expected: set[OrderStatus],
         price_cents: int,
         deadline_days: int,
         scope: str,
-    ) -> Order:
-        return await self._update(
+    ) -> Order | None:
+        return await self._update_if(
             order_id,
+            expected,
             {
-                "status": status,
+                "status": OrderStatus.AGREED,
                 "agreed_price_cents": price_cents,
                 "agreed_deadline_days": deadline_days,
                 "agreed_scope": scope,
             },
         )
 
-    async def _update(self, order_id: uuid.UUID, values: dict[str, object]) -> Order:
+    async def _update_if(
+        self, order_id: uuid.UUID, expected: set[OrderStatus], values: dict[str, object]
+    ) -> Order | None:
         statement = (
             update(Order)
-            .where(Order.id == order_id)
+            .where(Order.id == order_id, Order.status.in_(expected))
             .values(**values, updated_at=func.now())
             .returning(Order)
             .execution_options(populate_existing=True)
         )
-        order = (await self.session.scalars(statement)).one()
+        order = (await self.session.scalars(statement)).one_or_none()
         await self.session.flush()
         return order

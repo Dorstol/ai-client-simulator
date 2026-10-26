@@ -4,6 +4,8 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.modules.orders.exceptions import (
     FailReasonRequired,
@@ -14,7 +16,7 @@ from src.modules.orders.exceptions import (
     ParallelOrderLimitReached,
     ProfileRequired,
 )
-from src.modules.orders.models import FailReason, OrderStatus
+from src.modules.orders.models import FailReason, Order, OrderStatus
 from src.modules.orders.service import OrderService
 
 from tests.unit.orders.conftest import NOW, MakeLibraryOrder, MakeUser
@@ -261,3 +263,91 @@ async def test_record_terms_foreign_order_not_found(
         await order_service.record_terms(
             order.id, stranger, price_cents=1, deadline_days=1, scope="x"
         )
+
+
+async def _expire_behind_the_back(
+    order_service: OrderService,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    target: OrderStatus,
+) -> None:
+    repository = order_service.repository
+    original_get, original_get_for_user = repository.get, repository.get_for_user
+
+    async def change_behind_the_back(order_id: uuid.UUID) -> None:
+        await db_session.execute(
+            update(Order)
+            .where(Order.id == order_id)
+            .values(status=target, fail_reason=None)
+            .execution_options(synchronize_session=False)
+        )
+
+    async def stale_get(order_id: uuid.UUID) -> Order | None:
+        order = await original_get(order_id)
+        await change_behind_the_back(order_id)
+        return order
+
+    async def stale_get_for_user(order_id: uuid.UUID, user_id: uuid.UUID) -> Order | None:
+        order = await original_get_for_user(order_id, user_id)
+        await change_behind_the_back(order_id)
+        return order
+
+    monkeypatch.setattr(repository, "get", stale_get)
+    monkeypatch.setattr(repository, "get_for_user", stale_get_for_user)
+
+
+async def test_transition_does_not_resurrect_order_expired_concurrently(
+    order_service: OrderService,
+    db_session: AsyncSession,
+    user_id: uuid.UUID,
+    make_library_order: MakeLibraryOrder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order = await order_service.apply(user_id, (await make_library_order()).id, now=NOW)
+    await _expire_behind_the_back(order_service, db_session, monkeypatch, OrderStatus.EXPIRED)
+
+    with pytest.raises(InvalidOrderTransition):
+        await order_service.transition(order.id, OrderStatus.NEGOTIATING)
+
+    monkeypatch.undo()
+    assert (await order_service.get(order.id, user_id)).status == OrderStatus.EXPIRED
+
+
+async def test_transition_does_not_overwrite_failed_with_delivered(
+    order_service: OrderService,
+    db_session: AsyncSession,
+    user_id: uuid.UUID,
+    make_library_order: MakeLibraryOrder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order = await order_service.apply(user_id, (await make_library_order()).id, now=NOW)
+    for status in (OrderStatus.NEGOTIATING, OrderStatus.AGREED, OrderStatus.IN_PROGRESS):
+        await order_service.transition(order.id, status)
+    await _expire_behind_the_back(order_service, db_session, monkeypatch, OrderStatus.FAILED)
+
+    with pytest.raises(InvalidOrderTransition):
+        await order_service.transition(order.id, OrderStatus.DELIVERED)
+
+    monkeypatch.undo()
+    assert (await order_service.get(order.id, user_id)).status == OrderStatus.FAILED
+
+
+async def test_record_terms_does_not_overwrite_concurrently_expired_order(
+    order_service: OrderService,
+    db_session: AsyncSession,
+    user_id: uuid.UUID,
+    make_library_order: MakeLibraryOrder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order = await order_service.apply(user_id, (await make_library_order()).id, now=NOW)
+    await order_service.transition(order.id, OrderStatus.NEGOTIATING)
+    await _expire_behind_the_back(order_service, db_session, monkeypatch, OrderStatus.EXPIRED)
+
+    with pytest.raises(InvalidOrderTransition):
+        await order_service.record_terms(
+            order.id, user_id, price_cents=1, deadline_days=1, scope="x"
+        )
+
+    monkeypatch.undo()
+    fresh = await order_service.get(order.id, user_id)
+    assert fresh.status == OrderStatus.EXPIRED and fresh.agreed_price_cents is None

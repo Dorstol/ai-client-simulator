@@ -64,9 +64,7 @@ class Order(Base):
     __table_args__ = (UniqueConstraint("user_id", "library_order_id"),)
 
     id: Mapped[PK]
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True
-    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     library_order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("library_orders.id"), index=True)
     status: Mapped[OrderStatus] = mapped_column(
         Enum(OrderStatus, name="order_status", values_callable=enum_values),
