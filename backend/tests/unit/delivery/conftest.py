@@ -2,15 +2,39 @@ from __future__ import annotations
 
 import asyncio
 import ssl
-from collections.abc import Iterable
+import uuid
+from collections.abc import Callable, Coroutine, Iterable
+from datetime import UTC, datetime
 
 import httpcore
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+from src.core.jobs.repository import JobRepository
+from src.core.jobs.service import JobService
+from src.modules.delivery.service import DeliveryService
 from src.modules.delivery.url_guard import UrlGuard
+from src.modules.library.models import Persona
+from src.modules.library.repository import LibraryRepository
+from src.modules.library.service import LibraryService
+from src.modules.orders.models import Order, OrderStatus
+from src.modules.orders.repository import OrderRepository
+from src.modules.orders.service import OrderService
+from src.modules.profiles.models import Grade, Specialty
+from src.modules.profiles.repository import ProfileRepository
+from src.modules.profiles.schemas import ProfileUpdate
+from src.modules.profiles.service import ProfileService
+from src.modules.users.repository import UserRepository
 
+from tests.unit.chat.conftest import make_library_entry
+
+NOW = datetime(2026, 10, 26, 12, 0, tzinfo=UTC)
+SITE_URL = "https://site.example/"
 PUBLIC_IP = "93.184.216.34"
 OTHER_PUBLIC_IP = "93.184.216.35"
 RESOLVER_SECRET = "10.9.8.7"
+
+type MakeOrder = Callable[..., Coroutine[None, None, Order]]
+type MakeUser = Callable[..., Coroutine[None, None, uuid.UUID]]
 
 
 class StubResolver:
@@ -136,3 +160,90 @@ def resolver() -> StubResolver:
 @pytest.fixture
 def guard(resolver: StubResolver) -> UrlGuard:
     return UrlGuard(resolver=resolver)
+
+
+@pytest.fixture
+def job_service(db_session: AsyncSession) -> JobService:
+    return JobService(db_session, JobRepository(db_session))
+
+
+@pytest.fixture
+def library_service(db_session: AsyncSession) -> LibraryService:
+    return LibraryService(db_session, LibraryRepository(db_session))
+
+
+@pytest.fixture
+def profile_service(db_session: AsyncSession) -> ProfileService:
+    return ProfileService(db_session, ProfileRepository(db_session))
+
+
+@pytest.fixture
+def order_service(
+    db_session: AsyncSession,
+    library_service: LibraryService,
+    profile_service: ProfileService,
+    job_service: JobService,
+) -> OrderService:
+    return OrderService(
+        db_session, OrderRepository(db_session), library_service, profile_service, job_service
+    )
+
+
+@pytest.fixture
+def delivery_service(
+    db_session: AsyncSession, order_service: OrderService, job_service: JobService, guard: UrlGuard
+) -> DeliveryService:
+    return DeliveryService(db_session, order_service, job_service, guard)
+
+
+@pytest.fixture
+def make_user(db_session: AsyncSession, profile_service: ProfileService) -> MakeUser:
+    async def _make(email: str = "ada@example.com") -> uuid.UUID:
+        user = await UserRepository(db_session).upsert_by_email(email, "Ada", None, email)
+        await profile_service.upsert(
+            user.id,
+            ProfileUpdate(grade=Grade.JUNIOR, specialty=Specialty.WEB_DEVELOPER, stacks=["html"]),
+        )
+        return user.id
+
+    return _make
+
+
+@pytest.fixture
+async def user_id(make_user: MakeUser) -> uuid.UUID:
+    return await make_user()
+
+
+@pytest.fixture
+def make_order(
+    db_session: AsyncSession, order_service: OrderService, user_id: uuid.UUID
+) -> MakeOrder:
+    async def _make(
+        status: OrderStatus = OrderStatus.IN_PROGRESS,
+        *,
+        owner: uuid.UUID | None = None,
+        now: datetime = NOW,
+        days: int = 4,
+        slug: str = "bakery-landing",
+    ) -> Order:
+        owner_id = owner or user_id
+        entry = make_library_entry(Persona.POLITE, slug=slug)
+        db_session.add(entry)
+        await db_session.flush()
+        order = await order_service.apply(owner_id, entry.id, now=now)
+        if status == OrderStatus.APPLIED:
+            return order
+        order = await order_service.transition(order.id, OrderStatus.NEGOTIATING)
+        if status == OrderStatus.NEGOTIATING:
+            return order
+        order = await order_service.record_terms(
+            order.id, owner_id, price_cents=15000, deadline_days=days, scope="Landing"
+        )
+        if status == OrderStatus.AGREED:
+            return order
+        order = await order_service.confirm_agreement(order.id, owner_id, now=now)
+        if status == OrderStatus.IN_PROGRESS:
+            return order
+        return await order_service.transition(order.id, status)
+
+    return _make

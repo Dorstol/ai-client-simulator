@@ -363,3 +363,87 @@ async def test_apply_renders_with_order_seed(
 
     seed = order_seed(user_id, entry.id)
     assert order.title == BriefRenderer().render(entry.title_template, entry.placeholders, seed)
+
+
+async def _in_progress_order(
+    order_service: OrderService, user_id: uuid.UUID, make_library_order: MakeLibraryOrder
+) -> Order:
+    order = await order_service.apply(user_id, (await make_library_order()).id, now=NOW)
+    for status in (OrderStatus.NEGOTIATING, OrderStatus.AGREED, OrderStatus.IN_PROGRESS):
+        order = await order_service.transition(order.id, status)
+    return order
+
+
+async def test_mark_delivered_records_delivery(
+    order_service: OrderService, user_id: uuid.UUID, make_library_order: MakeLibraryOrder
+) -> None:
+    order = await _in_progress_order(order_service, user_id, make_library_order)
+
+    delivered = await order_service.mark_delivered(
+        order.id,
+        user_id,
+        url="https://site.example/",
+        repo_url="https://github.com/ada/site",
+        declared_stack=["vue"],
+        now=NOW,
+    )
+
+    assert delivered.status == OrderStatus.DELIVERED
+    fresh = await order_service.get(order.id, user_id)
+    assert fresh.delivered_url == "https://site.example/"
+    assert fresh.repo_url == "https://github.com/ada/site"
+    assert fresh.declared_stack == ["vue"]
+    assert fresh.delivered_at == NOW
+
+
+@pytest.mark.parametrize("status", [OrderStatus.EXPIRED, OrderStatus.DELIVERED, OrderStatus.AGREED])
+async def test_mark_delivered_only_moves_an_in_progress_order(
+    order_service: OrderService,
+    db_session: AsyncSession,
+    user_id: uuid.UUID,
+    make_library_order: MakeLibraryOrder,
+    status: OrderStatus,
+) -> None:
+    order = await _in_progress_order(order_service, user_id, make_library_order)
+    await db_session.execute(
+        update(Order)
+        .where(Order.id == order.id)
+        .values(status=status)
+        .execution_options(synchronize_session=False)
+    )
+
+    with pytest.raises(InvalidOrderTransition):
+        await order_service.mark_delivered(
+            order.id,
+            user_id,
+            url="https://x.example/",
+            repo_url=None,
+            declared_stack=["vue"],
+            now=NOW,
+        )
+
+    fresh = await order_service.get(order.id, user_id)
+    assert fresh.status == status
+    assert fresh.delivered_url is None
+
+
+async def test_mark_delivered_foreign_order_not_found(
+    order_service: OrderService,
+    user_id: uuid.UUID,
+    make_user: MakeUser,
+    make_library_order: MakeLibraryOrder,
+) -> None:
+    order = await _in_progress_order(order_service, user_id, make_library_order)
+    stranger = await make_user("s@example.com")
+
+    with pytest.raises(OrderNotFound):
+        await order_service.mark_delivered(
+            order.id,
+            stranger,
+            url="https://x.example/",
+            repo_url=None,
+            declared_stack=["vue"],
+            now=NOW,
+        )
+
+    assert (await order_service.get(order.id, user_id)).status == OrderStatus.IN_PROGRESS

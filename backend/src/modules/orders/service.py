@@ -176,6 +176,35 @@ class OrderService:
         await self.session.commit()
         return updated
 
+    async def mark_delivered(
+        self,
+        order_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        url: str,
+        repo_url: str | None,
+        declared_stack: list[str],
+        now: datetime,
+        commit: bool = True,
+    ) -> Order:
+        """Compare-and-swap in_progress -> delivered; the loser of a race with expiry raises."""
+        updated = await self.repository.set_delivered(
+            order_id,
+            user_id,
+            url=url,
+            repo_url=repo_url,
+            declared_stack=declared_stack,
+            delivered_at=now,
+        )
+        if updated is None:
+            current = await self.repository.get_for_user(order_id, user_id)
+            if current is None:
+                raise OrderNotFound()
+            raise InvalidOrderTransition(current.status.value, OrderStatus.DELIVERED.value)
+        if commit:
+            await self.session.commit()
+        return updated
+
     async def _raise_stale(self, order_id: uuid.UUID, to: OrderStatus) -> NoReturn:
         current = await self.repository.get(order_id)
         if current is None:

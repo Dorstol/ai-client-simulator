@@ -121,12 +121,43 @@ class OrderRepository:
             {"status": OrderStatus.IN_PROGRESS, "deadline_at": deadline_at},
         )
 
-    async def _update_if(
-        self, order_id: uuid.UUID, expected: set[OrderStatus], values: dict[str, object]
+    async def set_delivered(
+        self,
+        order_id: uuid.UUID,
+        user_id: uuid.UUID,
+        *,
+        url: str,
+        repo_url: str | None,
+        declared_stack: list[str],
+        delivered_at: datetime,
     ) -> Order | None:
+        return await self._update_if(
+            order_id,
+            {OrderStatus.IN_PROGRESS},
+            {
+                "status": OrderStatus.DELIVERED,
+                "delivered_url": url,
+                "repo_url": repo_url,
+                "declared_stack": declared_stack,
+                "delivered_at": delivered_at,
+            },
+            user_id=user_id,
+        )
+
+    async def _update_if(
+        self,
+        order_id: uuid.UUID,
+        expected: set[OrderStatus],
+        values: dict[str, object],
+        *,
+        user_id: uuid.UUID | None = None,
+    ) -> Order | None:
+        conditions = [Order.id == order_id, Order.status.in_(expected)]
+        if user_id is not None:
+            conditions.append(Order.user_id == user_id)
         statement = (
             update(Order)
-            .where(Order.id == order_id, Order.status.in_(expected))
+            .where(*conditions)
             .values(**values, updated_at=func.now())
             .returning(Order)
             .execution_options(populate_existing=True)
