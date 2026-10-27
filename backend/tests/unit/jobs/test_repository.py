@@ -116,13 +116,57 @@ async def test_requeue_in_progress_returns_stuck_jobs_to_queue(
     done.status = JobStatus.COMPLETED
     await job_repo.session.flush()
 
-    count = await job_repo.requeue_in_progress()
+    count = await job_repo.requeue_in_progress(max_attempts=3)
 
     assert count == 1
     await job_repo.session.refresh(stuck)
     await job_repo.session.refresh(done)
     assert stuck.status == JobStatus.QUEUED
     assert done.status == JobStatus.COMPLETED
+
+
+async def test_requeue_in_progress_counts_the_interrupted_attempt(
+    job_service: JobService, job_repo: JobRepository
+) -> None:
+    stuck = await job_service.enqueue("noop", {}, run_at=NOW - timedelta(hours=1))
+    stuck.status = JobStatus.IN_PROGRESS
+    stuck.retry_count = 1
+    await job_repo.session.flush()
+
+    await job_repo.requeue_in_progress(max_attempts=3)
+
+    await job_repo.session.refresh(stuck)
+    assert stuck.status == JobStatus.QUEUED
+    assert stuck.retry_count == 2
+    assert stuck.error_message is not None
+    assert "interrupted" in stuck.error_message
+
+
+async def test_requeue_in_progress_fails_a_job_that_keeps_killing_the_worker(
+    job_service: JobService, job_repo: JobRepository
+) -> None:
+    poison = await job_service.enqueue("noop", {}, run_at=NOW - timedelta(hours=1))
+    other = await job_service.enqueue("noop", {}, run_at=NOW - timedelta(hours=1))
+    poison.status = JobStatus.IN_PROGRESS
+    poison.retry_count = 2
+    poison.next_retry_at = NOW
+    other.status = JobStatus.IN_PROGRESS
+    await job_repo.session.flush()
+
+    count = await job_repo.requeue_in_progress(max_attempts=3)
+
+    assert count == 2
+    await job_repo.session.refresh(poison)
+    await job_repo.session.refresh(other)
+    assert poison.status == JobStatus.FAILED
+    assert poison.retry_count == 3
+    assert poison.next_retry_at is None
+    assert poison.error_message is not None
+    assert "retries exhausted" in poison.error_message
+    assert other.status == JobStatus.QUEUED
+    assert other.retry_count == 1
+    assert await job_repo.pick_next(NOW) is not None
+    assert await job_repo.pick_next(NOW) is None
 
 
 async def test_enqueue_without_commit_is_rolled_back_with_the_caller_transaction(

@@ -10,7 +10,7 @@ from src.core.jobs.repository import JobRepository
 from src.core.jobs.service import JobService
 from src.core.jobs.worker import Worker
 
-from tests.unit.jobs.conftest import FakeClock, WorkerFactory
+from tests.unit.jobs.conftest import RETRY_INTERVALS, FakeClock, WorkerFactory
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 PAST = NOW - timedelta(hours=1)
@@ -159,6 +159,22 @@ async def test_recover_requeues_jobs_stuck_in_progress(
 
     assert await worker.run_once(NOW) is True
     assert job.status == JobStatus.COMPLETED
+    assert job.retry_count == 1
+
+
+async def test_recover_stops_retrying_a_job_that_kills_the_worker_every_time(
+    job_service: JobService, job_repo: JobRepository, make_worker: WorkerFactory
+) -> None:
+    job = await job_service.enqueue("ok", {}, run_at=PAST)
+    worker = make_worker({"ok": OkProcessor})
+
+    for _ in range(len(RETRY_INTERVALS)):
+        assert await job_repo.pick_next(NOW) is not None  # the worker dies while running it
+        await worker.recover()
+
+    assert job.status == JobStatus.FAILED
+    assert job.retry_count == len(RETRY_INTERVALS)
+    assert await worker.run_once(NOW) is False
 
 
 async def test_processor_crash_after_committed_side_effect_does_not_duplicate_when_rerun(

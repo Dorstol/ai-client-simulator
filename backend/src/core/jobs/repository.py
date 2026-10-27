@@ -16,6 +16,10 @@ DEPENDENCIES_COMPLETED = text(
     "WHERE NOT EXISTS ("
     "SELECT 1 FROM jobs d WHERE d.id::text = dep.id AND d.status = 'completed'))"
 )
+INTERRUPTED = "interrupted: the worker stopped while this attempt was running"
+EXHAUSTED_BY_INTERRUPTIONS = (
+    "interrupted: the worker stopped while this attempt was running; retries exhausted"
+)
 
 
 @beartype
@@ -74,12 +78,33 @@ class JobRepository:
             await self.session.flush()
         return job
 
-    async def requeue_in_progress(self) -> int:
-        result = await self.session.execute(
+    async def requeue_in_progress(self, max_attempts: int) -> int:
+        """Return jobs a dead worker left in_progress, counting that attempt as a failure.
+
+        Without counting it, a job that kills the worker (for example by exhausting its
+        memory) would be picked again after every restart, forever.
+        """
+        interrupted = Job.status == JobStatus.IN_PROGRESS
+        exhausted = await self.session.execute(
             update(Job)
-            .where(Job.status == JobStatus.IN_PROGRESS)
-            .values(status=JobStatus.QUEUED)
+            .where(interrupted, Job.retry_count + 1 >= max_attempts)
+            .values(
+                status=JobStatus.FAILED,
+                retry_count=Job.retry_count + 1,
+                next_retry_at=None,
+                error_message=EXHAUSTED_BY_INTERRUPTIONS,
+            )
+            .execution_options(synchronize_session="fetch")
+        )
+        requeued = await self.session.execute(
+            update(Job)
+            .where(interrupted)
+            .values(
+                status=JobStatus.QUEUED,
+                retry_count=Job.retry_count + 1,
+                error_message=INTERRUPTED,
+            )
             .execution_options(synchronize_session="fetch")
         )
         await self.session.flush()
-        return int(result.rowcount)  # type: ignore[attr-defined]
+        return int(exhausted.rowcount) + int(requeued.rowcount)  # type: ignore[attr-defined]

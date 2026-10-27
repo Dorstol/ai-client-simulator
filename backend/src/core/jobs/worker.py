@@ -62,7 +62,9 @@ class Worker:
 
     async def recover(self) -> int:
         async with self.session_factory() as session:
-            count = await JobRepository(session).requeue_in_progress()
+            count = await JobRepository(session).requeue_in_progress(
+                max_attempts=len(self.retry_intervals)
+            )
             await session.commit()
         if count:
             logger.warning("Requeued jobs left in_progress by a previous worker count=%d", count)
