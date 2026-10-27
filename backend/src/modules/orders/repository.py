@@ -86,14 +86,14 @@ class OrderRepository:
     async def set_status(
         self,
         order_id: uuid.UUID,
-        expected: OrderStatus,
+        expected: set[OrderStatus],
         status: OrderStatus,
         fail_reason: FailReason | None,
     ) -> Order | None:
         values: dict[str, object] = {"status": status}
         if fail_reason is not None:
             values["fail_reason"] = fail_reason
-        return await self._update_if(order_id, {expected}, values)
+        return await self._update_if(order_id, expected, values)
 
     async def set_terms(
         self,

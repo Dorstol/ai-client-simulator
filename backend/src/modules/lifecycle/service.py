@@ -59,7 +59,10 @@ class LifecycleService:
             return due
         try:
             await self.order_service.transition(
-                order_id, OrderStatus.FAILED, fail_reason=FailReason.LOST_TO_COMPETITOR
+                order_id,
+                OrderStatus.FAILED,
+                fail_reason=FailReason.LOST_TO_COMPETITOR,
+                expected_from=NEGOTIATION_STATUSES,
             )
         except InvalidOrderTransition:
             logger.warning("Patience expiry lost a status race order_id=%s", order_id)
@@ -94,7 +97,9 @@ class LifecycleService:
         if order is None or order.status != OrderStatus.IN_PROGRESS:
             return
         try:
-            await self.order_service.transition(order_id, OrderStatus.EXPIRED)
+            await self.order_service.transition(
+                order_id, OrderStatus.EXPIRED, expected_from={OrderStatus.IN_PROGRESS}
+            )
         except InvalidOrderTransition:
             logger.warning("Order expiry lost a status race order_id=%s", order_id)
 

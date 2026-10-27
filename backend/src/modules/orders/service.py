@@ -156,7 +156,12 @@ class OrderService:
         return await self.repository.count_created_between(user_id, month_start, month_end)
 
     async def transition(
-        self, order_id: uuid.UUID, to: OrderStatus, *, fail_reason: FailReason | None = None
+        self,
+        order_id: uuid.UUID,
+        to: OrderStatus,
+        *,
+        fail_reason: FailReason | None = None,
+        expected_from: set[OrderStatus] | frozenset[OrderStatus] | None = None,
     ) -> Order:
         order = await self.repository.get(order_id)
         if order is None:
@@ -164,7 +169,8 @@ class OrderService:
         _ensure_allowed(order.status, to)
         if to == OrderStatus.FAILED and fail_reason is None:
             raise FailReasonRequired()
-        updated = await self.repository.set_status(order_id, order.status, to, fail_reason)
+        expected = {order.status} if expected_from is None else set(expected_from)
+        updated = await self.repository.set_status(order_id, expected, to, fail_reason)
         if updated is None:
             await self._raise_stale(order_id, to)
         await self.session.commit()

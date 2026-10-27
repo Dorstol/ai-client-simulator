@@ -44,6 +44,21 @@ async def set_locale(db_session: AsyncSession, user_id: uuid.UUID, locale: str) 
     await db_session.flush()
 
 
+def stale_copy(order: Order, status: OrderStatus) -> Order:
+    # Transient copy: mutating the attached order would be flushed back to the database.
+    return Order(
+        id=order.id,
+        user_id=order.user_id,
+        library_order_id=order.library_order_id,
+        status=status,
+        client_name=order.client_name,
+        title=order.title,
+        brief=order.brief,
+        deadline_at=order.deadline_at,
+        created_at=order.created_at,
+    )
+
+
 def test_lifecycle_processors_are_registered() -> None:
     assert PROCESSOR_MAP["client_patience"] is ClientPatienceProcessor
     assert PROCESSOR_MAP["client_check_in"] is ClientCheckInProcessor
@@ -174,6 +189,60 @@ async def test_expire_ignores_stale_status_race(
     await lifecycle_service.expire_if_overdue(order.id)
 
     assert (await order_service.get_by_id(order.id)).status == OrderStatus.IN_PROGRESS
+
+
+@pytest.mark.parametrize("moved_to", [OrderStatus.IN_PROGRESS, OrderStatus.DELIVERED])
+async def test_patience_does_not_fail_order_that_progressed_after_the_read(
+    chat_service: ChatService,
+    order_service: OrderService,
+    lifecycle_service: LifecycleService,
+    make_order: MakeOrder,
+    user_id: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    moved_to: OrderStatus,
+) -> None:
+    order = await make_order(OrderStatus.AGREED)
+    original = order_service.get_by_id
+
+    async def read_then_progress(order_id: uuid.UUID) -> Order:
+        loaded = await original(order_id)
+        seen = loaded.status
+        monkeypatch.setattr(order_service, "get_by_id", original)
+        await order_service.confirm_agreement(order_id, user_id, now=NOW)
+        if moved_to == OrderStatus.DELIVERED:
+            await order_service.transition(order_id, OrderStatus.DELIVERED)
+        return stale_copy(loaded, seen)
+
+    monkeypatch.setattr(order_service, "get_by_id", read_then_progress)
+
+    assert await lifecycle_service.check_patience(order.id, NOW + PATIENCE) is None
+
+    final = await original(order.id)
+    assert final.status == moved_to
+    assert final.fail_reason is None
+    assert await chat_service.transcript(order.id) == []
+
+
+async def test_expire_does_not_flip_order_delivered_after_the_read(
+    order_service: OrderService,
+    lifecycle_service: LifecycleService,
+    make_order: MakeOrder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order = await make_order(OrderStatus.IN_PROGRESS)
+    original = order_service.get_by_id
+
+    async def read_then_deliver(order_id: uuid.UUID) -> Order:
+        loaded = await original(order_id)
+        monkeypatch.setattr(order_service, "get_by_id", original)
+        await order_service.transition(order_id, OrderStatus.DELIVERED)
+        return stale_copy(loaded, OrderStatus.IN_PROGRESS)
+
+    monkeypatch.setattr(order_service, "get_by_id", read_then_deliver)
+
+    await lifecycle_service.expire_if_overdue(order.id)
+
+    assert (await original(order.id)).status == OrderStatus.DELIVERED
 
 
 async def test_check_in_is_localized_and_mentions_deadline(
