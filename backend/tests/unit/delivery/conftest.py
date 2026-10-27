@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import resource
 import ssl
 import sys
@@ -42,6 +43,9 @@ type MakeUser = Callable[..., Coroutine[None, None, uuid.UUID]]
 # (Playwright parses every protocol message here), peak RSS grows by about 2 GB, far above any
 # earlier peak of the test run; when it stays in the browser, growth is well under 1 MB.
 RSS_GROWTH_LIMIT_BYTES = 8 * 1024 * 1024
+# Checks spawned by tests keep Chromium's sandbox on unless the machine cannot start it (for
+# example a container without user namespaces); the production default is never changed.
+CHROMIUM_SANDBOX_FOR_TESTS = os.environ.get("CHECKER_TEST_CHROMIUM_SANDBOX", "true") != "false"
 
 
 def peak_rss_bytes() -> int:

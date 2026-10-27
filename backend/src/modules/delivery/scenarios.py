@@ -40,9 +40,11 @@ NOT_MATCHED = 0
 NOT_FOUND = -1
 SCRIPT_FAILED = -2
 
-# Every script below runs in a private isolated JS world (see _run_privately) and returns one of
-# the status codes, so neither the type nor the size of what crosses into the worker depends on
-# the page. Errors are caught inside: no page-derived message leaves the browser.
+# Every script below runs in a private isolated JS world (see _run_privately), catches its own
+# errors and returns one of the status codes, so the page cannot change the type or size of
+# what these scripts return. That closes only this channel: Playwright also sends page-sized
+# data on its own (uncaught errors, navigation request bodies, frame names, call-log element
+# previews), which is why checks run in CheckerRunner's resource-bounded child process.
 PAGE_HAS_TEXT_SCRIPT = """function (wanted, limit) {
   try {
     const body = document.body;
@@ -121,8 +123,9 @@ class _Form:
 
 
 def _first_line(error: Exception) -> str:
-    # By now the message is already in this process; this only keeps evidence short. What keeps
-    # page data out of messages is that no scenario code runs in the page's own JS world.
+    # By now the message is already in this (child) process; this only keeps evidence short.
+    # Messages can carry page data (Playwright's call log previews elements); the transport
+    # guard and the child's limits bound their size, not this function.
     message = error.args[0] if error.args and isinstance(error.args[0], str) else ""
     head = message[:MAX_ERROR_CHARS].strip()
     return (head.splitlines() or [type(error).__name__])[0][:120]

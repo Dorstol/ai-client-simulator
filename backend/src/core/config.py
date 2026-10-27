@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ipaddress import IPv4Network, IPv6Network, ip_network
 
-from pydantic import computed_field, field_validator
+from pydantic import Field, computed_field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -52,6 +52,14 @@ class Settings(BaseSettings):
     # Deny-only: extra addresses the delivery checker must never reach (for example the
     # server's own public IPs). It adds to the built-in rules and cannot relax them.
     checker_deny_ips: str = ""
+    # Delivery checks run in a child process (Ruling 25): its wall-clock budget, how many run
+    # at once per worker process, and the data-segment cap of the child's Python (Linux only).
+    checker_timeout_seconds: float = Field(default=90.0, gt=0)
+    checker_max_concurrency: int = Field(default=2, gt=0)
+    checker_memory_limit_mb: int = Field(default=1024, gt=0)
+    # Chromium's own sandbox. Containers without user namespaces cannot start it: set false
+    # there and rely on the container boundary instead.
+    checker_chromium_sandbox: bool = True
 
     @field_validator("checker_deny_ips")
     @classmethod

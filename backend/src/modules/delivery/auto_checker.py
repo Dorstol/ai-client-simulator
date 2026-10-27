@@ -5,18 +5,16 @@ import contextlib
 import logging
 import os
 import signal
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 
 from beartype import beartype
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ValidationError
 
-from src.modules.delivery.egress_proxy import BlockedHook, BlockedRequests, EgressProxy
-from src.modules.delivery.exceptions import UnsafeUrl
 from src.modules.delivery.scenarios import SCENARIOS, Scenario
 from src.modules.delivery.schemas import AutoCheckReport, CheckResult, LighthouseScores
-from src.modules.delivery.url_guard import UrlGuard
 from src.modules.library.schemas import ChecklistItem, ChecklistKind
 
 logger = logging.getLogger(__name__)
@@ -28,6 +26,10 @@ CLOSE_TIMEOUT_SECONDS = 5.0
 LIGHTHOUSE_COMMAND = ("npx", "--no-install", "lighthouse")
 LIGHTHOUSE_TIMEOUT_SECONDS = 90.0
 LIGHTHOUSE_GRACE_SECONDS = 3.0
+# Lighthouse must stop on its own (SIGINT, then SIGKILL of its process group) before the
+# runner's deadline, because its Chrome is started detached and a hard kill could orphan it.
+LIGHTHOUSE_DEADLINE_MARGIN_SECONDS = 10.0
+MIN_LIGHTHOUSE_SECONDS = 20.0
 MAX_LIGHTHOUSE_OUTPUT_BYTES = 32 * 1024 * 1024
 LIGHTHOUSE_CATEGORIES = ("performance", "accessibility", "best-practices", "seo")
 CHILD_ENV_KEYS = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "XDG_CACHE_HOME", "CHROME_PATH")
@@ -49,18 +51,36 @@ PROXIED_BROWSER_FLAGS = (
 # rule has spaces, which Lighthouse's --chrome-flags string cannot carry; there the proxy alone
 # decides, which is equivalent because proxied requests are not resolved by Chrome either.
 NO_BROWSER_DNS_FLAG = "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"
-# Runs in every frame before page scripts. WebRTC and WebTransport use UDP, which an HTTP proxy
-# cannot carry; an open WebSocket makes Playwright copy every frame payload into the worker.
-# Workers keep their own constructors; the proxy refuses their plaintext ws:// tunnels.
-DISABLE_SOCKETS_SCRIPT = """
-for (const name of [
-  "RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel",
-  "WebSocket", "WebSocketStream", "WebTransport",
-]) {
-  try {
-    Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false });
-  } catch (error) {}
-}
+# Per-renderer V8 heap and renderer count for the checked page; the runner's timeout and
+# process-group kill bound the rest of the browser.
+BROWSER_RESOURCE_FLAGS = ("--js-flags=--max-old-space-size=256", "--renderer-process-limit=2")
+# Playwright disables popup blocking by default; checked pages get Chrome's normal blocking.
+IGNORED_DEFAULT_ARGS = ["--disable-popup-blocking"]
+# Runs in every frame before page scripts, with built-ins captured before the page can replace
+# them. Uncaught errors and rejections are cancelled, so Chrome does not report them and
+# Playwright does not copy their (page-sized) text to its client. Workers are removed: their
+# errors and sockets cannot be reached from a page init script. WebRTC and WebTransport use UDP,
+# which an HTTP proxy cannot carry, and an open WebSocket makes Playwright copy every frame.
+CONTAIN_PAGE_SCRIPT = """
+(() => {
+  const apply = Reflect.apply;
+  const preventDefault = Event.prototype.preventDefault;
+  const cancel = (event) => { apply(preventDefault, event, []); };
+  const listen = EventTarget.prototype.addEventListener;
+  apply(listen, window, ["error", cancel, true]);
+  apply(listen, window, ["unhandledrejection", cancel, true]);
+  for (const name of [
+    "Worker", "SharedWorker",
+    "RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel",
+    "WebSocket", "WebSocketStream", "WebTransport",
+  ]) {
+    try {
+      Object.defineProperty(window, name, {
+        value: undefined, writable: false, configurable: false,
+      });
+    } catch (error) {}
+  }
+})();
 """
 
 
@@ -158,8 +178,16 @@ class LighthouseRunner:
         self._max_output_bytes = max_output_bytes
 
     async def run(
-        self, url: str, proxy_url: str, *, chrome_path: str | None = None
+        self,
+        url: str,
+        proxy_url: str,
+        *,
+        chrome_path: str | None = None,
+        timeout_seconds: float | None = None,
     ) -> LighthouseScores | None:
+        limit = self._timeout_seconds
+        if timeout_seconds is not None:
+            limit = min(limit, timeout_seconds)
         chrome_flags = " ".join(
             ["--headless", f"--proxy-server={proxy_url}", *PROXIED_BROWSER_FLAGS]
         )
@@ -180,7 +208,7 @@ class LighthouseRunner:
         except OSError:
             return None
         try:
-            async with asyncio.timeout(self._timeout_seconds):
+            async with asyncio.timeout(limit):
                 if process.stdout is None:
                     return None
                 output = await _read_capped(process.stdout, self._max_output_bytes)
@@ -203,49 +231,53 @@ DEFAULT_LIGHTHOUSE = LighthouseRunner()
 class AutoChecker:
     """Runs the deterministic checklist items against a delivered URL in a sandboxed browser.
 
-    All browser traffic goes through the EgressProxy, which validates every request, redirect
-    hop and tunnel with one stable-DNS guard per run and pins connections to vetted addresses.
-    There is deliberately no Playwright request route: routing copies every request, body
-    included, into this process. on_blocked receives only the (truncated) host of each refused
-    request.
+    This is the child-side half of a check and only checker_child runs it (Ruling 25): the
+    Playwright client parses every driver message in the process that drives the browser, so
+    that process must be expendable. Other code calls CheckerRunner. All browser traffic goes
+    through the runner's EgressProxy at proxy_url. There is deliberately no Playwright request
+    route, which would copy every request, body included, into this process.
+    on_browser_started runs once Chromium and the driver are up (the child caps its own memory
+    there) and on_browser_closed after both are gone, before Lighthouse starts.
     """
 
     def __init__(
         self,
-        guard: UrlGuard,
         *,
         scenarios: Mapping[str, Scenario] = SCENARIOS,
         lighthouse: LighthouseRunner | None = DEFAULT_LIGHTHOUSE,
         budget_seconds: float = BUDGET_SECONDS,
         step_seconds: float = STEP_SECONDS,
-        on_blocked: BlockedHook | None = None,
+        chromium_sandbox: bool = True,
+        on_browser_started: Callable[[], None] | None = None,
+        on_browser_closed: Callable[[], None] | None = None,
     ) -> None:
-        self._guard = guard
         self._scenarios = scenarios
         self._lighthouse = lighthouse
         self._budget_seconds = budget_seconds
         self._step_seconds = step_seconds
-        self._on_blocked = on_blocked
+        self._chromium_sandbox = chromium_sandbox
+        self._on_browser_started = on_browser_started
+        self._on_browser_closed = on_browser_closed
 
-    async def run(self, url: str, checklist: list[ChecklistItem]) -> AutoCheckReport:
+    async def run(
+        self,
+        url: str,
+        checklist: list[ChecklistItem],
+        proxy_url: str,
+        *,
+        deadline_seconds: float | None = None,
+    ) -> AutoCheckReport:
+        started = time.monotonic()
         items = [item for item in checklist if item.kind is ChecklistKind.AUTO]
-        guard = self._guard.with_stable_dns()
-        try:
-            await guard.validate(url)
-        except UnsafeUrl:
-            failed = [_failed(item, "url is not allowed") for item in items]
-            return AutoCheckReport(reachable=False, items=failed, lighthouse=None)
-        blocked = BlockedRequests(self._on_blocked)
+        reachable, results, chrome_path = await self._browse(url, items, proxy_url)
         lighthouse: LighthouseScores | None = None
-        async with EgressProxy(guard, blocked=blocked) as proxy:
-            reachable, results, chrome_path = await self._browse(url, items, proxy.url)
-            if reachable and self._lighthouse is not None:
-                lighthouse = await self._lighthouse.run(url, proxy.url, chrome_path=chrome_path)
-        if blocked.count:
-            logger.warning(
-                "Blocked unsafe requests during a delivery check count=%d hosts=%s",
-                blocked.count,
-                sorted(blocked.hosts),
+        remaining = LIGHTHOUSE_TIMEOUT_SECONDS
+        if deadline_seconds is not None:
+            elapsed = time.monotonic() - started
+            remaining = deadline_seconds - elapsed - LIGHTHOUSE_DEADLINE_MARGIN_SECONDS
+        if reachable and self._lighthouse is not None and remaining >= MIN_LIGHTHOUSE_SECONDS:
+            lighthouse = await self._lighthouse.run(
+                url, proxy_url, chrome_path=chrome_path, timeout_seconds=remaining
             )
         return AutoCheckReport(reachable=reachable, items=results, lighthouse=lighthouse)
 
@@ -260,13 +292,18 @@ class AutoChecker:
                 chrome_path = playwright.chromium.executable_path
                 browser = await playwright.chromium.launch(
                     headless=True,
+                    chromium_sandbox=self._chromium_sandbox,
+                    ignore_default_args=IGNORED_DEFAULT_ARGS,
                     args=[
                         f"--proxy-server={proxy_url}",
                         *PROXIED_BROWSER_FLAGS,
                         NO_BROWSER_DNS_FLAG,
+                        *BROWSER_RESOURCE_FLAGS,
                     ],
                 )
                 try:
+                    if self._on_browser_started is not None:
+                        self._on_browser_started()
                     context = await self._new_context(browser)
                     reachable = await self._probe(context, url)
                     for index, item in enumerate(items):
@@ -279,6 +316,9 @@ class AutoChecker:
                     await _close_browser(browser)
         except TimeoutError:
             logger.warning("Delivery check exceeded its time budget of %ss", self._budget_seconds)
+        finally:
+            if self._on_browser_closed is not None:
+                self._on_browser_closed()
         final = [
             result or _failed(item, "time budget exceeded")
             for result, item in zip(results, items, strict=True)
@@ -296,7 +336,7 @@ class AutoChecker:
         step_ms = self._step_seconds * 1000
         context.set_default_timeout(step_ms)
         context.set_default_navigation_timeout(step_ms)
-        await context.add_init_script(DISABLE_SOCKETS_SCRIPT)
+        await context.add_init_script(CONTAIN_PAGE_SCRIPT)
         return context
 
     async def _probe(self, context: BrowserContext, url: str) -> bool:

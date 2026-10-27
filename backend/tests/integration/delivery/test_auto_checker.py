@@ -8,8 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv4Address, IPv6Address
 
 import pytest
-from src.modules.delivery import auto_checker
-from src.modules.delivery.auto_checker import AutoChecker, LighthouseRunner
+from src.modules.delivery import checker_runner
+from src.modules.delivery.checker_runner import CheckerRunner
 from src.modules.delivery.egress_proxy import (
     MAX_BLOCKED_HOSTS,
     MAX_HOST_CHARS,
@@ -19,9 +19,13 @@ from src.modules.delivery.egress_proxy import (
 from src.modules.delivery.url_guard import UrlGuard, is_public_ip
 from src.modules.library.schemas import ChecklistItem, ChecklistKind
 
-from tests.unit.delivery.conftest import RSS_GROWTH_LIMIT_BYTES, StubResolver, peak_rss_bytes
+from tests.unit.delivery.conftest import (
+    CHROMIUM_SANDBOX_FOR_TESTS,
+    RSS_GROWTH_LIMIT_BYTES,
+    StubResolver,
+    peak_rss_bytes,
+)
 
-MISSING_LIGHTHOUSE = LighthouseRunner(("/nonexistent/bin/npx", "--no-install", "lighthouse"))
 # Distinct hosts, well above the five the record keeps.
 FLOOD_REQUESTS = 40
 
@@ -47,9 +51,7 @@ HOSTILE = """<!doctype html>
 <img src="http://rebind.test:{v4}/rebind.png">
 <script>
   try {{ new WebSocket("ws://127.0.0.1:{v4}/socket"); }} catch (error) {{}}
-  document.body.append("sockets: " + typeof WebSocket);
-  const worker = "try {{ new WebSocket('ws://127.0.0.1:{v4}/socket-worker'); }} catch (e) {{}}";
-  new Worker(URL.createObjectURL(new Blob([worker])));
+  document.body.append("sockets: " + typeof WebSocket + " " + typeof Worker);
   fetch("http://metadata.internal/computeMetadata/v1/").catch(() => {{}});
 </script>
 </body></html>"""
@@ -205,15 +207,16 @@ def make_checker(
     blocked_hosts: list[str] | None = None,
     budget_seconds: float = 60.0,
     step_seconds: float = 10.0,
-) -> AutoChecker:
+) -> CheckerRunner:
     guard = UrlGuard(
         resolver=resolver or site_resolver(),
         ip_policy=policy,
         allowed_ports=frozenset({80, 443, site.v4_port, site.v6_port}),
     )
-    return AutoChecker(
+    return CheckerRunner(
         guard,
-        lighthouse=MISSING_LIGHTHOUSE,
+        lighthouse=False,
+        chromium_sandbox=CHROMIUM_SANDBOX_FOR_TESTS,
         on_blocked=None if blocked_hosts is None else blocked_hosts.append,
         budget_seconds=budget_seconds,
         step_seconds=step_seconds,
@@ -272,15 +275,15 @@ async def test_requests_to_private_targets_are_aborted(ipv6_site: FixtureSite) -
         ipv6_site.url("/hostile"),
         [
             auto("hostile", "page_has_text", text="hostile page"),
-            auto("sockets", "page_has_text", text="sockets: undefined"),
+            auto("sockets", "page_has_text", text="sockets: undefined undefined"),
         ],
     )
 
     assert report.reachable
     assert [item.passed for item in report.items] == [True, True]
     assert "/bounce" in ipv6_site.hits
-    # Pages have no WebSocket; a worker's plaintext socket reaches the proxy and is refused there.
-    assert not {"/socket", "/socket-worker"} & set(ipv6_site.hits)
+    # Pages have neither WebSocket nor Worker; the proxy also refuses plaintext tunnels.
+    assert "/socket" not in ipv6_site.hits
     assert not {"/leak-literal.png", "/leak-redirect.png"} & set(ipv6_site.v6_hits)
     assert {
         "169.254.169.254",
@@ -288,7 +291,6 @@ async def test_requests_to_private_targets_are_aborted(ipv6_site: FixtureSite) -
         "10.0.0.5",
         "::1",
         "metadata.internal",
-        "127.0.0.1",
     } <= set(blocked_hosts)
     # rebind.test answers 127.0.0.1 first and 10.0.0.5 afterwards: one lookup per run, so the
     # image is served by the first vetted address and the later answer is never used.
@@ -306,7 +308,7 @@ async def test_the_same_page_reaches_loopback_when_the_policy_allows_it(
     ).run(ipv6_site.url("/hostile"), [auto("hostile", "page_has_text", text="hostile page")])
 
     assert {"/leak-literal.png", "/leak-redirect.png"} <= set(ipv6_site.v6_hits)
-    assert not {"/socket", "/socket-worker"} & set(ipv6_site.hits)
+    assert "/socket" not in ipv6_site.hits
 
 
 async def test_subresource_redirect_to_private_target_is_blocked_by_the_proxy(
@@ -350,7 +352,7 @@ async def test_flood_of_blocked_requests_keeps_bounded_state(
             super().__init__(on_blocked)
             recorders.append(self)
 
-    monkeypatch.setattr(auto_checker, "BlockedRequests", SpyBlockedRequests)
+    monkeypatch.setattr(checker_runner, "BlockedRequests", SpyBlockedRequests)
     started = time.monotonic()
 
     report = await make_checker(site).run(site.url("/flood"), [])
@@ -382,7 +384,7 @@ async def test_large_request_bodies_to_blocked_targets_stay_in_the_browser(
 
 
 async def test_unsafe_url_is_never_opened() -> None:
-    report = await AutoChecker(UrlGuard(), lighthouse=MISSING_LIGHTHOUSE).run(
+    report = await CheckerRunner(UrlGuard(), lighthouse=False).run(
         "http://169.254.169.254/latest/meta-data/", [auto("loads", "page_loads")]
     )
 
