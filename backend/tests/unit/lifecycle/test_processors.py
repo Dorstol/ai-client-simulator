@@ -230,19 +230,32 @@ async def test_expire_does_not_flip_order_delivered_after_the_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     order = await make_order(OrderStatus.IN_PROGRESS)
-    original = order_service.get_by_id
+    repository = order_service.repository
+    original = repository.get
 
-    async def read_then_deliver(order_id: uuid.UUID) -> Order:
+    async def stale_get(order_id: uuid.UUID) -> Order | None:
+        # Both the processor's read and the one inside transition() see a stale in_progress copy
+        # while the row is delivered, so only the CAS guard can stop the write.
         loaded = await original(order_id)
-        monkeypatch.setattr(order_service, "get_by_id", original)
+        assert loaded is not None
+        stale = stale_copy(loaded, OrderStatus.IN_PROGRESS)
+        monkeypatch.setattr(repository, "get", original)
         await order_service.transition(order_id, OrderStatus.DELIVERED)
-        return stale_copy(loaded, OrderStatus.IN_PROGRESS)
 
-    monkeypatch.setattr(order_service, "get_by_id", read_then_deliver)
+        async def second_read(_: uuid.UUID) -> Order | None:
+            monkeypatch.setattr(repository, "get", original)
+            return stale
+
+        monkeypatch.setattr(repository, "get", second_read)
+        return stale
+
+    monkeypatch.setattr(repository, "get", stale_get)
 
     await lifecycle_service.expire_if_overdue(order.id)
 
-    assert (await original(order.id)).status == OrderStatus.DELIVERED
+    final = await original(order.id)
+    assert final is not None
+    assert final.status == OrderStatus.DELIVERED
 
 
 async def test_check_in_is_localized_and_mentions_deadline(
