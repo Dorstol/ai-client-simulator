@@ -48,6 +48,7 @@ HOP_BY_HOP_HEADERS = frozenset(
 REASONS = {400: "Bad Request", 403: "Forbidden", 502: "Bad Gateway", 503: "Service Unavailable"}
 
 
+@beartype
 async def open_tcp(host: str, port: int) -> StreamPair:
     return await asyncio.open_connection(host, port)
 

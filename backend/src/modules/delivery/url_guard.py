@@ -211,6 +211,7 @@ def _default_network_backend() -> httpcore.AsyncNetworkBackend:
     return backend
 
 
+@beartype
 async def system_resolver(host: str, port: int) -> list[str]:
     infos = await asyncio.get_running_loop().getaddrinfo(
         host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP
@@ -260,6 +261,7 @@ async def _read_body(response: httpx.Response) -> bytes:
     return _decode(bytes(raw), response.headers.get("content-encoding", ""))
 
 
+# Not @beartype: httpcore's SOCKET_OPTION hint uses typing.Tuple, which beartype deprecates.
 class PinnedBackend(httpcore.AsyncNetworkBackend):
     """Connects only to the addresses the guard vetted for this hop, never re-resolving the name.
 
@@ -329,6 +331,7 @@ class _CoreResponseStream(httpx.AsyncByteStream):
             await self._stream.aclose()
 
 
+@beartype
 class PinnedTransport(httpx.AsyncBaseTransport):
     def __init__(self, backend: httpcore.AsyncNetworkBackend, ssl_context: ssl.SSLContext) -> None:
         self._pool = httpcore.AsyncConnectionPool(
