@@ -9,6 +9,7 @@ from src.modules.delivery.scenarios import (
     MAX_ATTRIBUTE_CHARS,
     MAX_PAGE_TEXT_CHARS,
     SCENARIOS,
+    Scenario,
     element_exists,
     form_submits,
     has_viewport_meta,
@@ -16,6 +17,8 @@ from src.modules.delivery.scenarios import (
     page_loads,
 )
 from src.modules.delivery.schemas import EVIDENCE_LIMIT, CheckResult
+
+from tests.unit.delivery.conftest import RSS_GROWTH_LIMIT_BYTES, peak_rss_bytes
 
 FIXTURE_URL = "http://fixture.test/"
 VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -246,6 +249,7 @@ async def test_form_submits_fails_when_success_text_never_appears(page: Page) ->
         ({"values": "name=Ada", "success_text": "x"}, "form_selector"),
         ({"form_selector": "#missing", "values": "name=Ada", "success_text": "x"}, "form"),
         ({"form_selector": "#contact", "values": "phone=1", "success_text": "x"}, "phone"),
+        ({"form_selector": "#contact", "values": "plan=enterprise", "success_text": "x"}, "plan"),
     ],
 )
 async def test_form_submits_reports_bad_arguments_as_failures(
@@ -309,15 +313,193 @@ async def test_has_viewport_meta_reads_a_bounded_attribute(page: Page) -> None:
 
 
 async def test_form_field_kind_is_read_with_a_bounded_type_attribute(page: Page) -> None:
+    # The 30 MB attribute is built in the page, so only what the scenario reads can reach us.
     await page.set_content(
-        f'<form id="f"><input name="q" type="{"t" * 100_000}"><button>Go</button></form>'
-        "<script>document.getElementById('f').addEventListener('submit', (event) => {"
+        '<form id="f"><input name="q"><button>Go</button></form><script>'
+        "const form = document.getElementById('f');"
+        "form.q.setAttribute('type', 't'.repeat(30_000_000));"
+        "form.addEventListener('submit', (event) => {"
         "event.preventDefault(); document.body.append('sent ' + event.target.q.value); });"
         "</script>"
     )
+    before = peak_rss_bytes()
 
     result = await form_submits(
         page, {"form_selector": "#f", "values": "q=hello", "success_text": "sent hello"}
     )
 
+    assert peak_rss_bytes() - before < RSS_GROWTH_LIMIT_BYTES
+    assert result.passed, result.evidence
+
+
+async def test_form_submits_without_a_submit_control_requests_submission(page: Page) -> None:
+    await page.set_content(
+        '<form id="bare"><input name="q"></form><script>'
+        "document.getElementById('bare').addEventListener('submit', (event) => {"
+        "event.preventDefault(); document.body.append('sent ' + event.target.q.value); });"
+        "</script>"
+    )
+
+    result = await form_submits(
+        page, {"form_selector": "#bare", "values": "q=hi", "success_text": "sent hi"}
+    )
+
+    assert result.passed, result.evidence
+
+
+@pytest.mark.parametrize(
+    ("form_selector", "evidence"),
+    [("xpath=//form", "form could not be submitted"), ("div", "not a form")],
+)
+async def test_form_submits_fallback_needs_a_css_selector_for_a_form(
+    page: Page, form_selector: str, evidence: str
+) -> None:
+    await page.set_content('<div><form><input name="q"></form></div>')
+
+    result = await form_submits(
+        page, {"form_selector": form_selector, "values": "", "success_text": "sent"}
+    )
+
+    assert not result.passed
+    assert evidence in result.evidence
+
+
+async def test_form_submits_fallback_never_submits_a_different_form(page: Page) -> None:
+    # Playwright's first ".f" is inside a shadow root, which querySelectorAll cannot see.
+    await page.set_content(
+        '<div id="host"></div><form class="f"><input name="q"></form><script>'
+        "const shadow = document.getElementById('host').attachShadow({ mode: 'open' });"
+        "shadow.innerHTML = '<form class=\"f\"></form>';"
+        "document.querySelector('form.f').addEventListener('submit', (event) => {"
+        "event.preventDefault(); document.body.append('wrong form'); });"
+        "</script>"
+    )
+
+    result = await form_submits(
+        page, {"form_selector": ".f", "values": "", "success_text": "wrong form"}
+    )
+
+    assert not result.passed
+    assert "form could not be submitted" in result.evidence
+
+
+@pytest.mark.parametrize(
+    ("scenario", "args"),
+    [
+        (element_exists, {"selector": "_react=App"}),
+        (element_exists, {"selector": "#app >> _vue = list-item"}),
+        (form_submits, {"form_selector": "_react=Form", "values": "", "success_text": "x"}),
+    ],
+)
+async def test_selectors_that_run_in_the_page_world_are_rejected(
+    page: Page, scenario: Scenario, args: dict[str, str]
+) -> None:
+    await page.set_content("<div id='app'><form></form></div>")
+
+    result = await scenario(page, args)
+
+    assert not result.passed
+    assert "invalid argument" in result.evidence
+
+
+# Page scripts may replace any built-in of their own JS world. Each page below builds a 30 MB
+# value and rigs one built-in so that a scenario script running in that world would return or
+# throw it, which Playwright would then parse inside the worker.
+HOSTILE_PAGE = """<!doctype html><html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
+<h1>Hostile heading</h1>
+<form id="typed"><input name="q"><button type="submit">Go</button></form>
+<form id="bare"><input type="hidden" name="h" value="1"></form>
+<script>
+  document.getElementById("typed").addEventListener("submit", (event) => {
+    event.preventDefault();
+    document.body.append("sent " + event.target.q.value);
+  });
+  document.getElementById("bare").addEventListener("submit", (event) => {
+    event.preventDefault();
+    document.body.append("sent bare");
+  });
+  const big = "x".repeat(30000000);
+  TAMPER
+</script></body></html>"""
+
+TAMPERS = {
+    "string-includes": "String.prototype.includes = function () { return big; };",
+    "string-slice": "String.prototype.slice = function () { return big; };",
+    "array-slice": "Array.prototype.slice = function () { throw new Error(big); };",
+    "get-attribute": (
+        "Element.prototype.getAttribute = function () {"
+        " const value = { pad: big }; value.slice = () => value;"
+        " value.toLowerCase = () => big; return value; };"
+    ),
+    "request-submit": "HTMLFormElement.prototype.requestSubmit = function () { return big; };",
+    "thrown-error": "String.prototype.toLowerCase = function () { throw new Error(big); };",
+    "global-eval": "window.eval = function () { return function () { return big; }; };",
+}
+
+CALLS: dict[str, tuple[Scenario, dict[str, str]]] = {
+    "page_has_text": (page_has_text, {"text": "hostile heading"}),
+    "has_viewport_meta": (has_viewport_meta, {}),
+    "form_field_kind": (
+        form_submits,
+        {"form_selector": "#typed", "values": "q=hello", "success_text": "sent hello"},
+    ),
+    "form_request_submit": (
+        form_submits,
+        {"form_selector": "#bare", "values": "", "success_text": "sent bare"},
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("tamper", "call"),
+    [
+        ("string-includes", "page_has_text"),
+        ("thrown-error", "page_has_text"),
+        ("array-slice", "page_has_text"),
+        ("global-eval", "page_has_text"),
+        ("string-slice", "has_viewport_meta"),
+        ("get-attribute", "has_viewport_meta"),
+        ("global-eval", "has_viewport_meta"),
+        ("get-attribute", "form_field_kind"),
+        ("string-slice", "form_field_kind"),
+        ("thrown-error", "form_field_kind"),
+        ("request-submit", "form_request_submit"),
+        ("array-slice", "form_request_submit"),
+        ("global-eval", "form_request_submit"),
+    ],
+)
+async def test_tampered_page_builtins_cannot_push_data_into_the_worker(
+    page: Page, tamper: str, call: str
+) -> None:
+    scenario, args = CALLS[call]
+    await page.set_content(HOSTILE_PAGE.replace("TAMPER", TAMPERS[tamper]))
+    before = peak_rss_bytes()
+    started = time.monotonic()
+
+    result = await scenario(page, args)
+
+    assert time.monotonic() - started < 3
+    assert peak_rss_bytes() - before < RSS_GROWTH_LIMIT_BYTES
+    assert result.passed, result.evidence
+
+
+async def test_form_submits_selects_an_option_without_reading_its_value(page: Page) -> None:
+    # The option matches by label and carries a 30 MB value that never needs to leave the page.
+    await page.set_content(
+        '<form id="f"><select name="plan"><option>Basic</option><option id="pro">Pro</option>'
+        "</select><button>Go</button></form><script>"
+        "document.getElementById('pro').value = 'v'.repeat(30_000_000);"
+        "document.getElementById('f').addEventListener('submit', (event) => {"
+        "event.preventDefault();"
+        "document.body.append('picked ' + event.target.plan.selectedIndex); });"
+        "</script>"
+    )
+    before = peak_rss_bytes()
+
+    result = await form_submits(
+        page, {"form_selector": "#f", "values": "plan=Pro", "success_text": "picked 1"}
+    )
+
+    assert peak_rss_bytes() - before < RSS_GROWTH_LIMIT_BYTES
     assert result.passed, result.evidence

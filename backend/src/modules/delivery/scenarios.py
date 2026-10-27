@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import contextlib
+import re
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Protocol, cast
 
 from beartype import beartype
 from playwright.async_api import Error as PlaywrightError
@@ -16,22 +20,83 @@ MAX_SELECTOR_LENGTH = 200
 MAX_TEXT_LENGTH = 500
 MAX_FIELD_NAME_LENGTH = 100
 MAX_FORM_FIELDS = 20
-# A hostile page controls its size; matching runs in the page and only booleans or capped
-# strings cross into the worker. Text beyond the first 200 000 rendered characters is ignored.
+# Text beyond the first 200 000 rendered characters is ignored, which bounds the work per check.
 MAX_PAGE_TEXT_CHARS = 200_000
 MAX_ATTRIBUTE_CHARS = 4096
 MAX_ERROR_CHARS = 1000
 FALSY_VALUES = frozenset({"", "0", "false", "off", "no"})
 SUBMIT_CONTROLS = 'button[type="submit" i], input[type="submit" i], button:not([type])'
-FIELD_KIND_SCRIPT = (
-    "(el) => el.tagName.toLowerCase().slice(0, 16) + '/'"
-    " + (el.getAttribute('type') || '').slice(0, 16).toLowerCase()"
-)
-PAGE_HAS_TEXT_SCRIPT = """([wanted, limit]) => {
-  const body = document.body;
-  if (!body) return null;
-  const normalize = (value) => value.replace(/\\s+/g, " ").trim().toLowerCase();
-  return normalize(body.innerText.slice(0, limit)).includes(normalize(wanted));
+RADIO = 'input[type="radio" i]'
+CHECKBOX = 'input[type="checkbox" i]'
+SELECT = "select"
+# Playwright evaluates _react and _vue selectors in the page's own JS world; every other engine
+# runs in its isolated utility world, out of reach of page scripts.
+PAGE_WORLD_ENGINES = re.compile(r"_(?:react|vue)\s*=")
+PRIVATE_WORLD_NAME = "delivery-checker"
+
+# Status codes, the only values our page scripts return.
+OK = 1
+NOT_MATCHED = 0
+NOT_FOUND = -1
+SCRIPT_FAILED = -2
+
+# Every script below runs in a private isolated JS world (see _run_privately) and returns one of
+# the status codes, so neither the type nor the size of what crosses into the worker depends on
+# the page. Errors are caught inside: no page-derived message leaves the browser.
+PAGE_HAS_TEXT_SCRIPT = """function (wanted, limit) {
+  try {
+    const body = document.body;
+    if (!body) return -1;
+    const normalize = (value) => value.replace(/\\s+/g, " ").trim().toLowerCase();
+    return normalize(body.innerText.slice(0, limit)).includes(normalize(wanted)) ? 1 : 0;
+  } catch (error) {
+    return -2;
+  }
+}"""
+VIEWPORT_SCRIPT = """function (limit) {
+  try {
+    const meta = document.querySelector('meta[name="viewport" i]');
+    if (!meta) return -1;
+    const content = (meta.getAttribute("content") || "").slice(0, limit);
+    return content.replace(/ /g, "").toLowerCase().includes("width=") ? 1 : 0;
+  } catch (error) {
+    return -2;
+  }
+}"""
+# The private world cannot see Playwright's elements, so it finds the form (and field) again with
+# querySelectorAll and only acts when the match count equals Playwright's: then the first matches
+# are the same element. Selectors Playwright alone understands are reported as not found.
+SELECT_OPTION_SCRIPT = """function (formSelector, formCount, fieldSelector, fieldCount, value) {
+  try {
+    const forms = document.querySelectorAll(formSelector);
+    if (forms.length !== formCount) return -1;
+    const fields = forms[0].querySelectorAll(fieldSelector);
+    if (fields.length !== fieldCount || !(fields[0] instanceof HTMLSelectElement)) return -1;
+    const select = fields[0];
+    const normalize = (text) => text.replace(/\\s+/g, " ").trim();
+    const label = normalize(value);
+    const option = Array.from(select.options).find(
+      (candidate) => candidate.value === value || normalize(candidate.label) === label
+    );
+    if (!option || option.disabled || select.disabled) return 0;
+    for (const candidate of select.options) candidate.selected = candidate === option;
+    select.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    return 1;
+  } catch (error) {
+    return -2;
+  }
+}"""
+REQUEST_SUBMIT_SCRIPT = """function (formSelector, formCount) {
+  try {
+    const forms = document.querySelectorAll(formSelector);
+    if (forms.length !== formCount) return -1;
+    if (!(forms[0] instanceof HTMLFormElement)) return 0;
+    forms[0].requestSubmit();
+    return 1;
+  } catch (error) {
+    return -2;
+  }
 }"""
 
 
@@ -41,9 +106,26 @@ class _InvalidArgument(Exception):
         self.name = name
 
 
+class _CdpSession(Protocol):
+    # Playwright types CDPSession.send with a bare Dict; this is the part we use, typed.
+    async def send(self, method: str, params: dict[str, object] | None = None) -> object: ...
+
+    async def detach(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class _Form:
+    selector: str
+    count: int
+    locator: Locator
+
+
 def _first_line(error: Exception) -> str:
-    message = str(error)[:MAX_ERROR_CHARS].strip()
-    return (message.splitlines() or [type(error).__name__])[0][:120]
+    # By now the message is already in this process; this only keeps evidence short. What keeps
+    # page data out of messages is that no scenario code runs in the page's own JS world.
+    message = error.args[0] if error.args and isinstance(error.args[0], str) else ""
+    head = message[:MAX_ERROR_CHARS].strip()
+    return (head.splitlines() or [type(error).__name__])[0][:120]
 
 
 def _scenario(name: str) -> Callable[[ScenarioBody], Scenario]:
@@ -79,6 +161,13 @@ def _text_argument(args: dict[str, str], name: str, max_length: int) -> str:
     return value
 
 
+def _selector_argument(args: dict[str, str], name: str) -> str:
+    selector = _text_argument(args, name, MAX_SELECTOR_LENGTH)
+    if PAGE_WORLD_ENGINES.search(selector):
+        raise _InvalidArgument(name)
+    return selector
+
+
 def _parse_form_values(raw: str) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = []
     for segment in raw.split(";"):
@@ -98,24 +187,92 @@ def _css_string(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\a ")
 
 
-async def _fill(form: Locator, name: str, value: str) -> bool:
-    fields = form.locator(f'[name="{_css_string(name)}"]')
-    if await fields.count() == 0:
-        return False
+def _member(value: object, key: str) -> object:
+    if isinstance(value, dict):
+        return cast(dict[str, object], value).get(key)
+    return None
+
+
+async def _run_privately(page: Page, script: str, *args: str | int) -> int:
+    """Run one of our scripts in a new isolated JS world of the page's main frame.
+
+    Page scripts share the DOM with that world but none of its JS objects, so they cannot replace
+    the built-ins the script uses, the value it returns or the errors it throws. Playwright's own
+    evaluate runs in the page's world and its wrapper calls globalThis.eval, which the page owns,
+    so it is never used here. Chrome caps the target info read below (2 MiB URL, 4096-char title).
+    """
+    session = cast(_CdpSession, await page.context.new_cdp_session(page))
+    try:
+        target = await session.send("Target.getTargetInfo")
+        frame_id = _member(_member(target, "targetInfo"), "targetId")
+        if not isinstance(frame_id, str):
+            return SCRIPT_FAILED
+        world = await session.send(
+            "Page.createIsolatedWorld", {"frameId": frame_id, "worldName": PRIVATE_WORLD_NAME}
+        )
+        response = await session.send(
+            "Runtime.callFunctionOn",
+            {
+                "functionDeclaration": script,
+                "executionContextId": _member(world, "executionContextId"),
+                "arguments": [{"value": arg} for arg in args],
+                "returnByValue": True,
+                "silent": True,
+            },
+        )
+    finally:
+        with contextlib.suppress(PlaywrightError):
+            await session.detach()
+    value = _member(_member(response, "result"), "value")
+    if type(value) is int and SCRIPT_FAILED <= value <= OK:
+        return value
+    return SCRIPT_FAILED
+
+
+async def _is_kind(field: Locator, form: Locator, css: str) -> bool:
+    # Counted by Playwright in its isolated world: an int is all that comes back.
+    return await field.and_(form.locator(css)).count() > 0
+
+
+async def _fill(page: Page, form: _Form, name: str, value: str) -> str | None:
+    field_selector = f'[name="{_css_string(name)}"]'
+    fields = form.locator.locator(field_selector)
+    field_count = await fields.count()
+    if field_count == 0:
+        return f"field not found: {name[:50]}"
     field = fields.first
-    kind: object = await field.evaluate(FIELD_KIND_SCRIPT)
-    if kind == "input/radio":
-        await form.locator(f'[name="{_css_string(name)}"][value="{_css_string(value)}"]').check()
-    elif kind == "input/checkbox":
+    if await _is_kind(field, form.locator, RADIO):
+        await form.locator.locator(f'{field_selector}[value="{_css_string(value)}"]').check()
+    elif await _is_kind(field, form.locator, CHECKBOX):
         if value.strip().lower() in FALSY_VALUES:
             await field.uncheck()
         else:
             await field.check()
-    elif isinstance(kind, str) and kind.startswith("select/"):
-        await field.select_option(value)
+    elif await _is_kind(field, form.locator, SELECT):
+        # Playwright's select_option returns the selected options' values, which the page sets.
+        status = await _run_privately(
+            page,
+            SELECT_OPTION_SCRIPT,
+            form.selector,
+            form.count,
+            field_selector,
+            field_count,
+            value,
+        )
+        if status != OK:
+            return f"option not selected: {name[:50]}"
     else:
         await field.fill(value)
-    return True
+    return None
+
+
+async def _request_submit(page: Page, form: _Form) -> str | None:
+    status = await _run_privately(page, REQUEST_SUBMIT_SCRIPT, form.selector, form.count)
+    if status == OK:
+        return None
+    if status == NOT_MATCHED:
+        return "the form selector matched an element that is not a form"
+    return "the form could not be submitted: no submit control and no CSS form selector"
 
 
 @_scenario("page_loads")
@@ -130,52 +287,55 @@ async def page_loads(page: Page, args: dict[str, str]) -> tuple[bool, str]:
 
 @_scenario("has_viewport_meta")
 async def has_viewport_meta(page: Page, args: dict[str, str]) -> tuple[bool, str]:
-    metas = page.locator('meta[name="viewport" i]')
-    if await metas.count() == 0:
-        return False, "no viewport meta tag"
-    content: object = await metas.first.evaluate(
-        "(el, limit) => (el.getAttribute('content') || '').slice(0, limit)", MAX_ATTRIBUTE_CHARS
-    )
-    if isinstance(content, str) and "width=" in content.replace(" ", "").lower():
+    status = await _run_privately(page, VIEWPORT_SCRIPT, MAX_ATTRIBUTE_CHARS)
+    if status == OK:
         return True, "viewport meta sets a width"
-    return False, "viewport meta does not set a width"
+    if status == NOT_FOUND:
+        return False, "no viewport meta tag"
+    if status == NOT_MATCHED:
+        return False, "viewport meta does not set a width"
+    return False, "could not read the viewport meta tag"
 
 
 @_scenario("page_has_text")
 async def page_has_text(page: Page, args: dict[str, str]) -> tuple[bool, str]:
     wanted = _text_argument(args, "text", MAX_TEXT_LENGTH)
-    found: object = await page.evaluate(PAGE_HAS_TEXT_SCRIPT, [wanted, MAX_PAGE_TEXT_CHARS])
-    if found is None:
-        return False, "the page has no body"
-    if found is True:
+    status = await _run_privately(page, PAGE_HAS_TEXT_SCRIPT, wanted, MAX_PAGE_TEXT_CHARS)
+    if status == OK:
         return True, "text found on the page"
-    return False, "text not found in the first 200000 characters of the page"
+    if status == NOT_FOUND:
+        return False, "the page has no body"
+    if status == NOT_MATCHED:
+        return False, "text not found in the first 200000 characters of the page"
+    return False, "could not read the page text"
 
 
 @_scenario("element_exists")
 async def element_exists(page: Page, args: dict[str, str]) -> tuple[bool, str]:
-    selector = _text_argument(args, "selector", MAX_SELECTOR_LENGTH)
+    selector = _selector_argument(args, "selector")
     count = await page.locator(selector).count()
     return count > 0, f"{count} element(s) matched"
 
 
 @_scenario("form_submits")
 async def form_submits(page: Page, args: dict[str, str]) -> tuple[bool, str]:
-    form_selector = _text_argument(args, "form_selector", MAX_SELECTOR_LENGTH)
+    form_selector = _selector_argument(args, "form_selector")
     success_text = _text_argument(args, "success_text", MAX_TEXT_LENGTH)
     values = _parse_form_values(args.get("values", ""))
     forms = page.locator(form_selector)
-    if await forms.count() == 0:
+    form_count = await forms.count()
+    if form_count == 0:
         return False, "form not found"
-    form = forms.first
+    form = _Form(selector=form_selector, count=form_count, locator=forms.first)
     for name, value in values:
-        if not await _fill(form, name, value):
-            return False, f"field not found: {name[:50]}"
-    submit_controls = form.locator(SUBMIT_CONTROLS)
+        failure = await _fill(page, form, name, value)
+        if failure is not None:
+            return False, failure
+    submit_controls = form.locator.locator(SUBMIT_CONTROLS)
     if await submit_controls.count() > 0:
         await submit_controls.first.click()
-    else:
-        await form.evaluate("(form) => form.requestSubmit()")
+    elif (failure := await _request_submit(page, form)) is not None:
+        return False, failure
     try:
         await page.get_by_text(success_text).first.wait_for(state="visible")
     except PlaywrightTimeoutError:

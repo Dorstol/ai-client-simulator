@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import resource
 import ssl
+import sys
 import uuid
 from collections.abc import Callable, Coroutine, Iterable
 from datetime import UTC, datetime
@@ -35,6 +37,17 @@ RESOLVER_SECRET = "10.9.8.7"
 
 type MakeOrder = Callable[..., Coroutine[None, None, Order]]
 type MakeUser = Callable[..., Coroutine[None, None, uuid.UUID]]
+
+# Pages under test build 30 MB values in the browser. When such a value reaches this process
+# (Playwright parses every protocol message here), peak RSS grows by about 2 GB, far above any
+# earlier peak of the test run; when it stays in the browser, growth is well under 1 MB.
+RSS_GROWTH_LIMIT_BYTES = 8 * 1024 * 1024
+
+
+def peak_rss_bytes() -> int:
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # ru_maxrss is in bytes on macOS and in KiB on Linux.
+    return peak if sys.platform == "darwin" else peak * 1024
 
 
 class StubResolver:
