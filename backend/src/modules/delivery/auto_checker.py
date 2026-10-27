@@ -7,7 +7,6 @@ import os
 import re
 import signal
 from collections.abc import Mapping, Sequence
-from urllib.parse import urlsplit
 
 from beartype import beartype
 from playwright.async_api import (
@@ -21,7 +20,7 @@ from playwright.async_api import (
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ValidationError
 
-from src.modules.delivery.egress_proxy import BlockedHook, EgressProxy
+from src.modules.delivery.egress_proxy import BlockedHook, BlockedRequests, EgressProxy
 from src.modules.delivery.exceptions import UnsafeUrl
 from src.modules.delivery.scenarios import SCENARIOS, Scenario
 from src.modules.delivery.schemas import AutoCheckReport, CheckResult, LighthouseScores
@@ -70,14 +69,6 @@ for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChan
 
 def _failed(item: ChecklistItem, evidence: str) -> CheckResult:
     return CheckResult(id=item.id, passed=False, evidence=evidence)
-
-
-def _hosts(targets: list[str]) -> list[str]:
-    hosts: set[str] = set()
-    for target in targets:
-        with contextlib.suppress(ValueError):
-            hosts.add((urlsplit(target if "://" in target else f"//{target}").hostname or "?")[:64])
-    return sorted(hosts)[:5]
 
 
 async def _close_page(page: Page) -> None:
@@ -217,7 +208,9 @@ class AutoChecker:
 
     Every browser request is checked twice: a context route validates the URL and aborts unsafe
     ones early, and the EgressProxy re-validates it (including redirect hops, which routes never
-    see) and pins the connection to the vetted address.
+    see) and pins the connection to the vetted address. Both share one stable-DNS guard per run,
+    so a hostname keeps its first vetted addresses for the whole check. on_blocked receives only
+    the (truncated) host of each refused request.
     """
 
     def __init__(
@@ -239,33 +232,35 @@ class AutoChecker:
 
     async def run(self, url: str, checklist: list[ChecklistItem]) -> AutoCheckReport:
         items = [item for item in checklist if item.kind is ChecklistKind.AUTO]
+        guard = self._guard.with_stable_dns()
         try:
-            await self._guard.validate(url)
+            await guard.validate(url)
         except UnsafeUrl:
             failed = [_failed(item, "url is not allowed") for item in items]
             return AutoCheckReport(reachable=False, items=failed, lighthouse=None)
-        blocked: list[str] = []
-
-        def record(target: str) -> None:
-            blocked.append(target)
-            if self._on_blocked is not None:
-                self._on_blocked(target)
-
+        blocked = BlockedRequests(self._on_blocked)
         lighthouse: LighthouseScores | None = None
-        async with EgressProxy(self._guard, on_blocked=record) as proxy:
-            reachable, results, chrome_path = await self._browse(url, items, proxy.url, record)
+        async with EgressProxy(guard, blocked=blocked) as proxy:
+            reachable, results, chrome_path = await self._browse(
+                url, items, proxy.url, guard, blocked
+            )
             if reachable and self._lighthouse is not None:
                 lighthouse = await self._lighthouse.run(url, proxy.url, chrome_path=chrome_path)
-        if blocked:
+        if blocked.count:
             logger.warning(
                 "Blocked unsafe requests during a delivery check count=%d hosts=%s",
-                len(blocked),
-                _hosts(blocked),
+                blocked.count,
+                sorted(blocked.hosts),
             )
         return AutoCheckReport(reachable=reachable, items=results, lighthouse=lighthouse)
 
     async def _browse(
-        self, url: str, items: list[ChecklistItem], proxy_url: str, record: BlockedHook
+        self,
+        url: str,
+        items: list[ChecklistItem],
+        proxy_url: str,
+        guard: UrlGuard,
+        blocked: BlockedRequests,
     ) -> tuple[bool, list[CheckResult], str | None]:
         results: list[CheckResult | None] = [None] * len(items)
         reachable = False
@@ -282,7 +277,7 @@ class AutoChecker:
                     ],
                 )
                 try:
-                    context = await self._new_context(browser, record)
+                    context = await self._new_context(browser, guard, blocked)
                     reachable = await self._probe(context, url)
                     for index, item in enumerate(items):
                         results[index] = (
@@ -300,7 +295,9 @@ class AutoChecker:
         ]
         return reachable, final, chrome_path
 
-    async def _new_context(self, browser: Browser, record: BlockedHook) -> BrowserContext:
+    async def _new_context(
+        self, browser: Browser, guard: UrlGuard, blocked: BlockedRequests
+    ) -> BrowserContext:
         context = await browser.new_context(
             viewport={"width": 1280, "height": 800},
             java_script_enabled=True,
@@ -320,9 +317,9 @@ class AutoChecker:
                     await route.continue_()
                 return
             try:
-                await self._guard.validate(target)
+                await guard.validate(target)
             except UnsafeUrl:
-                record(target)
+                blocked.record(target)
                 with contextlib.suppress(PlaywrightError):
                     await route.abort("blockedbyclient")
                 return
@@ -330,7 +327,7 @@ class AutoChecker:
                 await route.continue_()
 
         async def refuse_websocket(websocket: WebSocketRoute) -> None:
-            record(websocket.url)
+            blocked.record(websocket.url)
             with contextlib.suppress(PlaywrightError):
                 await websocket.close()
 

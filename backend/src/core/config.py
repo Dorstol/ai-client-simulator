@@ -1,7 +1,13 @@
 from __future__ import annotations
 
-from pydantic import computed_field
+from ipaddress import IPv4Network, IPv6Network, ip_network
+
+from pydantic import computed_field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def parse_networks(value: str) -> list[IPv4Network | IPv6Network]:
+    return [ip_network(part.strip(), strict=False) for part in value.split(",") if part.strip()]
 
 
 class Settings(BaseSettings):
@@ -43,6 +49,21 @@ class Settings(BaseSettings):
     client_patience_hours: int = 24
     late_grace_hours: int = 48
     job_retry_intervals: str = "10,30,60,120,240,240,240,240,240,240"
+    # Deny-only: extra addresses the delivery checker must never reach (for example the
+    # server's own public IPs). It adds to the built-in rules and cannot relax them.
+    checker_deny_ips: str = ""
+
+    @field_validator("checker_deny_ips")
+    @classmethod
+    def _deny_ips_are_networks(cls, value: str) -> str:
+        if any(not part.strip() for part in value.split(",")) and value.strip():
+            raise ValueError("CHECKER_DENY_IPS has an empty entry")
+        parse_networks(value)
+        return value
+
+    @property
+    def checker_deny_networks(self) -> list[IPv4Network | IPv6Network]:
+        return parse_networks(self.checker_deny_ips)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

@@ -6,7 +6,7 @@ import socket
 import ssl
 import zlib
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable, Iterable
-from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 from typing import Protocol, cast, runtime_checkable
 from urllib.parse import urlsplit
 
@@ -14,6 +14,7 @@ import httpcore
 import httpx
 from beartype import beartype
 
+from src.core.config import settings
 from src.modules.delivery.exceptions import (
     FetchFailed,
     ResponseTooLarge,
@@ -27,6 +28,10 @@ Resolver = Callable[[str, int], Awaitable[list[str]]]
 IpPolicy = Callable[[IPAddress], bool]
 
 SCHEME_PORTS = {"http": 80, "https": 443}
+# Only the standard web ports: a public address can still be one of our own hosts, and other
+# ports there (Docker API, databases, SSH, SMTP) must never be reachable through a delivery URL.
+ALLOWED_PORTS = frozenset({80, 443})
+MAX_STABLE_HOSTS = 256
 MAX_URL_LENGTH = 2048
 MAX_HOST_LENGTH = 253
 MAX_REDIRECTS = 3
@@ -55,6 +60,8 @@ NON_PUBLIC_NETWORKS = tuple(
         "100.64.0.0/10",
         "127.0.0.0/8",
         "169.254.0.0/16",
+        # Azure WireServer: publicly routable, but answers instance metadata and secrets to VMs.
+        "168.63.129.16/32",
         "172.16.0.0/12",
         "192.0.0.0/24",
         "192.0.2.0/24",
@@ -99,14 +106,20 @@ TRANSPORT_ERRORS: tuple[type[Exception], ...] = (
 )
 
 
+def _embedded_ipv4(ip: IPv6Address) -> IPv4Address | None:
+    if ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    if ip in NAT64_WELL_KNOWN:
+        return IPv4Address(int(ip) & 0xFFFFFFFF)
+    return None
+
+
 @beartype
 def is_public_ip(ip: IPAddress) -> bool:
     if isinstance(ip, IPv6Address):
         if ip.scope_id is not None:
             return False
-        embedded = ip.ipv4_mapped
-        if embedded is None and ip in NAT64_WELL_KNOWN:
-            embedded = IPv4Address(int(ip) & 0xFFFFFFFF)
+        embedded = _embedded_ipv4(ip)
         if embedded is not None:
             return is_public_ip(embedded)
         if ip.teredo is not None:
@@ -367,12 +380,49 @@ class PinnedTransport(httpx.AsyncBaseTransport):
         await self._pool.aclose()
 
 
+def _consume_failure(answer: asyncio.Future[list[str]]) -> None:
+    if not answer.cancelled():
+        answer.exception()
+
+
+@beartype
+class StableResolver:
+    """Resolves each hostname once and replays that answer for the rest of one check.
+
+    A rebinding DNS server can otherwise hand out a vetted public address for the first
+    connection and a different one (another public host of ours, a metadata endpoint) for the
+    next. Failed lookups are not cached because they never produced an address to connect to.
+    """
+
+    def __init__(self, inner: Resolver, *, max_hosts: int = MAX_STABLE_HOSTS) -> None:
+        self._inner = inner
+        self._max_hosts = max_hosts
+        self._answers: dict[str, asyncio.Future[list[str]]] = {}
+
+    async def __call__(self, host: str, port: int) -> list[str]:
+        answer = self._answers.get(host)
+        if answer is None:
+            if len(self._answers) >= self._max_hosts:
+                raise OSError("Too many distinct hosts in one check")
+            answer = asyncio.ensure_future(self._inner(host, port))
+            answer.add_done_callback(_consume_failure)
+            self._answers[host] = answer
+        try:
+            # Shielded: one caller's timeout must not cancel the lookup the others share.
+            return list(await asyncio.shield(answer))
+        except Exception:
+            if answer.done() and self._answers.get(host) is answer:
+                del self._answers[host]
+            raise
+
+
 @beartype
 class UrlGuard:
     """SSRF gate for user-supplied URLs.
 
-    Production code uses the default constructor; the public-address policy is not configurable
-    through settings or environment. Only tests inject another resolver, policy or network.
+    Production code uses the default constructor: public addresses on ports 80 and 443 only.
+    Settings can only add denied addresses (CHECKER_DENY_IPS); tests inject another resolver,
+    policy, ports or network through the constructor.
     """
 
     def __init__(
@@ -382,29 +432,57 @@ class UrlGuard:
         ip_policy: IpPolicy = is_public_ip,
         network_backend: httpcore.AsyncNetworkBackend | None = None,
         fetch_timeout_seconds: float = FETCH_TIMEOUT_SECONDS,
+        allowed_ports: frozenset[int] = ALLOWED_PORTS,
     ) -> None:
         self._resolver = resolver
         self._ip_policy = ip_policy
         self._network_backend = network_backend or _default_network_backend()
         self._fetch_timeout_seconds = fetch_timeout_seconds
+        self._allowed_ports = allowed_ports
+        self._deny_networks: tuple[IPv4Network | IPv6Network, ...] = tuple(
+            settings.checker_deny_networks
+        )
         self._ssl_context: ssl.SSLContext | None = None
+
+    def with_stable_dns(self) -> UrlGuard:
+        """A guard for one check: each hostname is resolved once and its vetted answer reused."""
+        if isinstance(self._resolver, StableResolver):
+            return self
+        return UrlGuard(
+            resolver=StableResolver(self._resolver),
+            ip_policy=self._ip_policy,
+            network_backend=self._network_backend,
+            fetch_timeout_seconds=self._fetch_timeout_seconds,
+            allowed_ports=self._allowed_ports,
+        )
 
     async def validate(self, url: str) -> SafeUrl:
         scheme, host, port, literal = parse_url(url)
+        if port not in self._allowed_ports:
+            raise UnsafeUrl(UnsafeUrlReason.PORT)
         ips = [literal] if literal is not None else await self._resolve(host, port)
         if not ips:
             raise UnsafeUrl(UnsafeUrlReason.RESOLUTION_FAILED)
-        if not all(self._ip_policy(ip) for ip in ips):
+        if not all(self._ip_policy(ip) and not self._is_denied(ip) for ip in ips):
             raise UnsafeUrl(UnsafeUrlReason.NON_PUBLIC_ADDRESS)
         return SafeUrl(url=url, scheme=scheme, host=host, port=port, ips=ips)
 
     async def fetch(self, url: str) -> FetchResult:
         """GET a URL, re-validating every redirect hop; raises ResponseTooLarge over 2 MB."""
+        guard = self.with_stable_dns()
         try:
             async with asyncio.timeout(self._fetch_timeout_seconds):
-                return await self._follow(url)
+                return await guard._follow(url)
         except TimeoutError:
             raise FetchFailed() from None
+
+    def _is_denied(self, ip: IPAddress) -> bool:
+        candidates: list[IPAddress] = [ip]
+        if isinstance(ip, IPv6Address) and (embedded := _embedded_ipv4(ip)) is not None:
+            candidates.append(embedded)
+        return any(
+            candidate in network for candidate in candidates for network in self._deny_networks
+        )
 
     async def _resolve(self, host: str, port: int) -> list[IPAddress]:
         try:

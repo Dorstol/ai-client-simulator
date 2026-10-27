@@ -1,16 +1,25 @@
 from __future__ import annotations
 
+import asyncio
 import gzip
 from ipaddress import IPv4Address, IPv6Address, ip_address
 
 import pytest
+from pydantic import ValidationError
+from src.core.config import Settings, settings
 from src.modules.delivery.exceptions import (
     FetchFailed,
     ResponseTooLarge,
     UnsafeUrl,
     UnsafeUrlReason,
 )
-from src.modules.delivery.url_guard import MAX_BODY_BYTES, UrlGuard, is_public_ip, normalize_host
+from src.modules.delivery.url_guard import (
+    MAX_BODY_BYTES,
+    StableResolver,
+    UrlGuard,
+    is_public_ip,
+    normalize_host,
+)
 
 from tests.unit.delivery.conftest import (
     OTHER_PUBLIC_IP,
@@ -49,6 +58,8 @@ HTML = b"<html><body>Hello</body></html>"
         "http://0/",
         "http://0.0.0.0",
         "http://169.254.169.254/latest/meta-data",
+        "http://168.63.129.16/machine?comp=goalstate",
+        "http://[::ffff:168.63.129.16]/",
         "http://10.0.0.5",
         "http://172.16.0.1/",
         "http://192.168.1.1/",
@@ -132,7 +143,7 @@ async def test_validate_accepts_public_hostname(guard: UrlGuard) -> None:
 @pytest.mark.parametrize(
     ("url", "host", "port"),
     [
-        ("http://93.184.216.34:8080/", "93.184.216.34", 8080),
+        ("http://93.184.216.34:443/", "93.184.216.34", 443),
         ("http://1572395042/", "93.184.216.34", 80),
         ("http://0x5db8d822/", "93.184.216.34", 80),
         ("http://[2606:4700:4700::1111]/", "2606:4700:4700::1111", 80),
@@ -189,13 +200,129 @@ async def test_default_guard_is_strict_about_loopback() -> None:
         await UrlGuard().validate("http://127.0.0.1:8000/")
 
 
-async def test_injected_policy_can_allow_loopback_for_tests() -> None:
+async def test_injected_policy_and_ports_can_allow_a_local_server_for_tests() -> None:
     def allow_loopback(ip: IPv4Address | IPv6Address) -> bool:
         return ip == IPv4Address("127.0.0.1") or is_public_ip(ip)
 
-    safe = await UrlGuard(ip_policy=allow_loopback).validate("http://127.0.0.1:8000/")
+    guard = UrlGuard(ip_policy=allow_loopback, allowed_ports=frozenset({8000}))
+    safe = await guard.validate("http://127.0.0.1:8000/")
 
     assert safe.ips == [IPv4Address("127.0.0.1")]
+    with pytest.raises(UnsafeUrl):
+        await UrlGuard(ip_policy=allow_loopback).validate("http://127.0.0.1:8000/")
+
+
+@pytest.mark.parametrize("port", [8080, 2375, 22, 25, 5433, 6379, 8443, 1, 65535])
+async def test_validate_rejects_ports_other_than_80_and_443(
+    guard: UrlGuard, resolver: StubResolver, port: int
+) -> None:
+    for scheme in ("http", "https"):
+        with pytest.raises(UnsafeUrl) as caught:
+            await guard.validate(f"{scheme}://site.example:{port}/")
+        assert caught.value.reason == UnsafeUrlReason.PORT
+
+    assert resolver.calls == []
+
+
+@pytest.mark.parametrize(
+    ("url", "port"),
+    [
+        ("http://site.example/", 80),
+        ("https://site.example/", 443),
+        ("http://site.example:80/", 80),
+        ("https://site.example:443/", 443),
+        ("http://site.example:443/", 443),
+        ("https://site.example:80/", 80),
+    ],
+)
+async def test_validate_accepts_ports_80_and_443_for_either_scheme(
+    guard: UrlGuard, url: str, port: int
+) -> None:
+    assert (await guard.validate(url)).port == port
+
+
+async def test_checker_deny_ips_rejects_listed_addresses(
+    resolver: StubResolver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "checker_deny_ips", f"{PUBLIC_IP}, 2606:4700::/32")
+    guard = UrlGuard(resolver=resolver)
+
+    for url in (
+        "https://site.example/",
+        "http://[2606:4700:4700::1111]/",
+        f"http://[::ffff:{PUBLIC_IP}]/",
+        f"http://[64:ff9b::{PUBLIC_IP}]/",
+    ):
+        with pytest.raises(UnsafeUrl):
+            await guard.validate(url)
+    assert (await guard.validate("https://other.example/")).ips == [IPv4Address(OTHER_PUBLIC_IP)]
+
+
+async def test_checker_deny_ips_applies_even_with_a_permissive_injected_policy(
+    resolver: StubResolver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "checker_deny_ips", PUBLIC_IP)
+
+    def allow_everything(ip: IPv4Address | IPv6Address) -> bool:
+        return True
+
+    with pytest.raises(UnsafeUrl):
+        await UrlGuard(resolver=resolver, ip_policy=allow_everything).validate(
+            "https://site.example/"
+        )
+
+
+async def test_checker_deny_ips_is_empty_by_default_and_changes_nothing(
+    guard: UrlGuard,
+) -> None:
+    assert Settings.model_fields["checker_deny_ips"].default == ""
+    assert Settings(_env_file=None).checker_deny_networks == []  # pyright: ignore[reportCallIssue]
+
+    assert (await guard.validate("https://site.example/")).ips == [IPv4Address(PUBLIC_IP)]
+
+
+@pytest.mark.parametrize("value", ["not-an-ip", "10.0.0.0/33", "93.184.216.34,,nope"])
+def test_checker_deny_ips_rejects_invalid_entries(value: str) -> None:
+    with pytest.raises(ValidationError):
+        Settings(checker_deny_ips=value)
+
+
+async def test_stable_dns_reuses_the_first_answer_for_a_host() -> None:
+    resolver = StubResolver({"rebind.example": [[PUBLIC_IP], ["168.63.129.16"], [OTHER_PUBLIC_IP]]})
+    guard = UrlGuard(resolver=resolver).with_stable_dns()
+
+    first = await guard.validate("https://rebind.example/a")
+    later = await asyncio.gather(*(guard.validate("https://rebind.example/b") for _ in range(5)))
+
+    assert first.ips == [IPv4Address(PUBLIC_IP)]
+    assert all(result.ips == [IPv4Address(PUBLIC_IP)] for result in later)
+    assert resolver.calls == ["rebind.example"]
+
+
+async def test_stable_dns_shares_one_lookup_between_concurrent_checks() -> None:
+    resolver = StubResolver({"rebind.example": [[PUBLIC_IP], [OTHER_PUBLIC_IP]]})
+    guard = UrlGuard(resolver=resolver).with_stable_dns()
+
+    results = await asyncio.gather(*(guard.validate("https://rebind.example/") for _ in range(5)))
+
+    assert {str(result.ips[0]) for result in results} == {PUBLIC_IP}
+    assert resolver.calls == ["rebind.example"]
+
+
+async def test_stable_dns_caps_distinct_hosts_per_check() -> None:
+    resolver = StubResolver.static({"a.example": [PUBLIC_IP], "b.example": [PUBLIC_IP]})
+    guard = UrlGuard(resolver=StableResolver(resolver, max_hosts=1))
+
+    await guard.validate("https://a.example/")
+    with pytest.raises(UnsafeUrl):
+        await guard.validate("https://b.example/")
+
+
+def test_with_stable_dns_is_idempotent(guard: UrlGuard) -> None:
+    stable = guard.with_stable_dns()
+
+    assert stable.with_stable_dns() is stable
+    assert stable is not guard
 
 
 @pytest.mark.parametrize(
@@ -206,6 +333,8 @@ async def test_injected_policy_can_allow_loopback_for_tests() -> None:
         "172.31.255.255",
         "192.168.0.1",
         "169.254.169.254",
+        "168.63.129.16",
+        "::ffff:168.63.129.16",
         "fd00:ec2::254",
         "100.100.100.200",
         "192.0.0.192",
@@ -296,7 +425,7 @@ async def test_fetch_follows_safe_redirect_and_revalidates_each_hop(
 
     assert result.final_url == "https://other.example/final"
     assert backend.connects == [(PUBLIC_IP, 443), (OTHER_PUBLIC_IP, 443), (OTHER_PUBLIC_IP, 443)]
-    assert resolver.calls == ["site.example", "other.example", "other.example"]
+    assert resolver.calls == ["site.example", "other.example"]
 
 
 @pytest.mark.parametrize(
@@ -319,6 +448,28 @@ async def test_fetch_rejects_redirect_to_private_ip(resolver: StubResolver, loca
         await guard.fetch("https://site.example/")
 
     assert backend.connects == [(PUBLIC_IP, 443)]
+
+
+async def test_fetch_rejects_redirect_to_another_port(resolver: StubResolver) -> None:
+    backend = RecordingBackend([redirect("https://site.example:8443/admin"), http_response()])
+    guard = UrlGuard(resolver=resolver, network_backend=backend)
+
+    with pytest.raises(UnsafeUrl):
+        await guard.fetch("https://site.example/")
+
+    assert backend.connects == [(PUBLIC_IP, 443)]
+
+
+async def test_fetch_reuses_the_first_vetted_answer_across_redirects() -> None:
+    resolver = StubResolver({"rebind.example": [[PUBLIC_IP], ["168.63.129.16"]]})
+    backend = RecordingBackend([redirect("/next"), http_response(body=HTML)])
+    guard = UrlGuard(resolver=resolver, network_backend=backend)
+
+    result = await guard.fetch("https://rebind.example/start")
+
+    assert result.body_bytes == HTML
+    assert backend.connects == [(PUBLIC_IP, 443), (PUBLIC_IP, 443)]
+    assert resolver.calls == ["rebind.example"]
 
 
 async def test_fetch_gives_up_after_three_redirects(resolver: StubResolver) -> None:

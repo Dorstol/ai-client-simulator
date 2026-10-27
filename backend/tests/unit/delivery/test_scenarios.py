@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import time
 from collections.abc import AsyncIterator
 
 import pytest
 from playwright.async_api import Browser, Page, Route, async_playwright
 from src.modules.delivery.scenarios import (
+    MAX_ATTRIBUTE_CHARS,
+    MAX_PAGE_TEXT_CHARS,
     SCENARIOS,
     element_exists,
     form_submits,
@@ -268,3 +271,53 @@ async def test_scenarios_never_raise_on_a_closed_page(browser: Browser, name: st
 
     assert not result.passed
     assert len(result.evidence) <= EVIDENCE_LIMIT
+
+
+BIG_PAGE = """
+<body><script>
+  const filler = "lorem ipsum ".repeat(400_000);
+  document.body.append("early marker " + filler + " late marker");
+</script></body>
+"""
+
+
+async def test_page_has_text_only_reads_the_first_200_000_characters(page: Page) -> None:
+    await page.set_content(BIG_PAGE)
+    assert MAX_PAGE_TEXT_CHARS == 200_000
+    started = time.monotonic()
+
+    early = await page_has_text(page, {"text": "EARLY marker"})
+    late = await page_has_text(page, {"text": "late marker"})
+
+    assert early.passed
+    assert not late.passed
+    assert time.monotonic() - started < 3
+    assert len(early.evidence) <= EVIDENCE_LIMIT and len(late.evidence) <= EVIDENCE_LIMIT
+
+
+async def test_has_viewport_meta_reads_a_bounded_attribute(page: Page) -> None:
+    padding = "x" * (MAX_ATTRIBUTE_CHARS + 10)
+    await page.set_content(
+        f'<html><head><meta name="viewport" content="{padding}, width=device-width">'
+        "</head><body>x</body></html>"
+    )
+
+    result = await has_viewport_meta(page, {})
+
+    assert not result.passed
+    assert len(result.evidence) <= EVIDENCE_LIMIT
+
+
+async def test_form_field_kind_is_read_with_a_bounded_type_attribute(page: Page) -> None:
+    await page.set_content(
+        f'<form id="f"><input name="q" type="{"t" * 100_000}"><button>Go</button></form>'
+        "<script>document.getElementById('f').addEventListener('submit', (event) => {"
+        "event.preventDefault(); document.body.append('sent ' + event.target.q.value); });"
+        "</script>"
+    )
+
+    result = await form_submits(
+        page, {"form_selector": "#f", "values": "q=hello", "success_text": "sent hello"}
+    )
+
+    assert result.passed, result.evidence

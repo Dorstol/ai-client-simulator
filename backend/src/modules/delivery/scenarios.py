@@ -16,11 +16,23 @@ MAX_SELECTOR_LENGTH = 200
 MAX_TEXT_LENGTH = 500
 MAX_FIELD_NAME_LENGTH = 100
 MAX_FORM_FIELDS = 20
+# A hostile page controls its size; matching runs in the page and only booleans or capped
+# strings cross into the worker. Text beyond the first 200 000 rendered characters is ignored.
+MAX_PAGE_TEXT_CHARS = 200_000
+MAX_ATTRIBUTE_CHARS = 4096
+MAX_ERROR_CHARS = 1000
 FALSY_VALUES = frozenset({"", "0", "false", "off", "no"})
 SUBMIT_CONTROLS = 'button[type="submit" i], input[type="submit" i], button:not([type])'
 FIELD_KIND_SCRIPT = (
-    "(el) => el.tagName.toLowerCase() + '/' + (el.getAttribute('type') || '').toLowerCase()"
+    "(el) => el.tagName.toLowerCase().slice(0, 16) + '/'"
+    " + (el.getAttribute('type') || '').slice(0, 16).toLowerCase()"
 )
+PAGE_HAS_TEXT_SCRIPT = """([wanted, limit]) => {
+  const body = document.body;
+  if (!body) return null;
+  const normalize = (value) => value.replace(/\\s+/g, " ").trim().toLowerCase();
+  return normalize(body.innerText.slice(0, limit)).includes(normalize(wanted));
+}"""
 
 
 class _InvalidArgument(Exception):
@@ -30,7 +42,8 @@ class _InvalidArgument(Exception):
 
 
 def _first_line(error: Exception) -> str:
-    return (str(error).strip().splitlines() or [type(error).__name__])[0][:120]
+    message = str(error)[:MAX_ERROR_CHARS].strip()
+    return (message.splitlines() or [type(error).__name__])[0][:120]
 
 
 def _scenario(name: str) -> Callable[[ScenarioBody], Scenario]:
@@ -64,10 +77,6 @@ def _text_argument(args: dict[str, str], name: str, max_length: int) -> str:
     if not value or len(value) > max_length:
         raise _InvalidArgument(name)
     return value
-
-
-def _normalize_text(value: str) -> str:
-    return " ".join(value.split()).casefold()
 
 
 def _parse_form_values(raw: str) -> list[tuple[str, str]]:
@@ -124,21 +133,23 @@ async def has_viewport_meta(page: Page, args: dict[str, str]) -> tuple[bool, str
     metas = page.locator('meta[name="viewport" i]')
     if await metas.count() == 0:
         return False, "no viewport meta tag"
-    content = (await metas.first.get_attribute("content")) or ""
-    if "width=" in content.replace(" ", "").lower():
+    content: object = await metas.first.evaluate(
+        "(el, limit) => (el.getAttribute('content') || '').slice(0, limit)", MAX_ATTRIBUTE_CHARS
+    )
+    if isinstance(content, str) and "width=" in content.replace(" ", "").lower():
         return True, "viewport meta sets a width"
     return False, "viewport meta does not set a width"
 
 
 @_scenario("page_has_text")
 async def page_has_text(page: Page, args: dict[str, str]) -> tuple[bool, str]:
-    wanted = _normalize_text(_text_argument(args, "text", MAX_TEXT_LENGTH))
-    body = page.locator("body")
-    if await body.count() == 0:
+    wanted = _text_argument(args, "text", MAX_TEXT_LENGTH)
+    found: object = await page.evaluate(PAGE_HAS_TEXT_SCRIPT, [wanted, MAX_PAGE_TEXT_CHARS])
+    if found is None:
         return False, "the page has no body"
-    if wanted in _normalize_text(await body.inner_text()):
+    if found is True:
         return True, "text found on the page"
-    return False, "text not found on the page"
+    return False, "text not found in the first 200000 characters of the page"
 
 
 @_scenario("element_exists")

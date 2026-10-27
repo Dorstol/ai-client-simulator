@@ -28,6 +28,9 @@ SHUTDOWN_TIMEOUT_SECONDS = 5.0
 CHUNK_BYTES = 64 * 1024
 MAX_CONNECTIONS = 64
 MAX_DOWNSTREAM_BYTES = 64 * 1024 * 1024
+MAX_BLOCKED_HOSTS = 5
+MAX_HOST_CHARS = 253
+MAX_PARSED_TARGET_CHARS = 4096
 
 METHOD = re.compile(r"[A-Z]{1,16}")
 VERSION = re.compile(r"HTTP/1\.[01]")
@@ -57,14 +60,43 @@ class _BadRequest(Exception):
     pass
 
 
+def blocked_host(target: str) -> str:
+    # Only a bounded prefix is parsed: a hostile page can send URLs of up to 2 MB.
+    head = target[:MAX_PARSED_TARGET_CHARS]
+    try:
+        host = urlsplit(head if "://" in head else f"//{head}").hostname
+    except ValueError:
+        host = None
+    return (host or "?")[:MAX_HOST_CHARS]
+
+
+@beartype
+class BlockedRequests:
+    """Bounded record of refused requests for one check: a count and at most five hosts."""
+
+    def __init__(self, on_blocked: BlockedHook | None = None) -> None:
+        self.count = 0
+        self.hosts: set[str] = set()
+        self._on_blocked = on_blocked
+
+    def record(self, target: str) -> None:
+        self.count += 1
+        host = blocked_host(target)
+        if len(self.hosts) < MAX_BLOCKED_HOSTS:
+            self.hosts.add(host)
+        if self._on_blocked is not None:
+            self._on_blocked(host)
+
+
 @beartype
 class EgressProxy:
     """Loopback HTTP proxy that every checker browser must send its traffic through.
 
     Page routes never see redirect hops and Lighthouse's Chrome has no routes at all, so this is
     the enforcement point: each request, redirect hop and CONNECT tunnel is validated by the
-    UrlGuard and the upstream socket is opened to the address that was just vetted, which also
-    closes the DNS-rebinding window for third-party hosts.
+    UrlGuard and the upstream socket is opened to a vetted address. A proxy lives for one check
+    and resolves each hostname once, so every later connection to that hostname reuses the same
+    vetted addresses and a rebinding DNS answer cannot change the target mid-check.
     """
 
     def __init__(
@@ -72,13 +104,13 @@ class EgressProxy:
         guard: UrlGuard,
         *,
         connector: Connector = open_tcp,
-        on_blocked: BlockedHook | None = None,
+        blocked: BlockedRequests | None = None,
         max_connections: int = MAX_CONNECTIONS,
         max_downstream_bytes: int = MAX_DOWNSTREAM_BYTES,
     ) -> None:
-        self._guard = guard
+        self._guard = guard.with_stable_dns()
         self._connector = connector
-        self._on_blocked = on_blocked
+        self.blocked = blocked if blocked is not None else BlockedRequests()
         self._max_connections = max_connections
         self._max_downstream_bytes = max_downstream_bytes
         self._downstream_bytes = 0
@@ -212,8 +244,7 @@ class EgressProxy:
         try:
             target = await self._guard.validate(url)
         except UnsafeUrl:
-            if self._on_blocked is not None:
-                self._on_blocked(reported)
+            self.blocked.record(reported)
             await _reply(writer, 403)
             return None
         for address in target.ips:
