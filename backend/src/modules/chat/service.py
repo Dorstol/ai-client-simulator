@@ -173,6 +173,9 @@ class ChatService:
         assert existing is not None
         return existing
 
+    async def get_message(self, message_id: uuid.UUID) -> Message | None:
+        return await self.repository.get(message_id)
+
     async def transcript(self, order_id: uuid.UUID) -> list[Message]:
         return await self.repository.list_all(order_id)
 

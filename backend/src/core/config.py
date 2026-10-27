@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 30
     frontend_url: str = "http://localhost:3000"
 
+    email_enabled: bool = False
+    smtp_host: str = "localhost"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "noreply@localhost"
+    smtp_use_tls: bool = True
+
     job_processor_poll_interval: float = 0.1
     max_concurrent_jobs: int = 10
     max_parallel_orders: int = 3

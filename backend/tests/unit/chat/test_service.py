@@ -476,3 +476,16 @@ async def test_reply_for_unknown_message_is_skipped(
 
     assert result is None
     llm.complete.assert_not_awaited()
+
+
+async def test_get_message_returns_stored_message_or_none(
+    chat_service: ChatService, make_order: MakeOrder
+) -> None:
+    order = await make_order(OrderStatus.NEGOTIATING)
+    message = await chat_service.post_client_message(order.id, "Hello", now=NOW)
+
+    found = await chat_service.get_message(message.id)
+
+    assert found is not None
+    assert found.id == message.id
+    assert await chat_service.get_message(uuid.uuid4()) is None
