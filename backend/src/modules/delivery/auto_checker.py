@@ -4,19 +4,11 @@ import asyncio
 import contextlib
 import logging
 import os
-import re
 import signal
 from collections.abc import Mapping, Sequence
 
 from beartype import beartype
-from playwright.async_api import (
-    Browser,
-    BrowserContext,
-    Page,
-    Route,
-    WebSocketRoute,
-    async_playwright,
-)
+from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ValidationError
 
@@ -39,8 +31,6 @@ LIGHTHOUSE_GRACE_SECONDS = 3.0
 MAX_LIGHTHOUSE_OUTPUT_BYTES = 32 * 1024 * 1024
 LIGHTHOUSE_CATEGORIES = ("performance", "accessibility", "best-practices", "seo")
 CHILD_ENV_KEYS = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "XDG_CACHE_HOME", "CHROME_PATH")
-NO_NETWORK_SCHEMES = ("data:", "blob:")
-ANY_URL = re.compile(r".*")
 
 # Every browser we launch talks to the network only through the EgressProxy; loopback is not
 # exempt, QUIC and WebRTC UDP would bypass an HTTP proxy, and background services are noise.
@@ -59,10 +49,17 @@ PROXIED_BROWSER_FLAGS = (
 # rule has spaces, which Lighthouse's --chrome-flags string cannot carry; there the proxy alone
 # decides, which is equivalent because proxied requests are not resolved by Chrome either.
 NO_BROWSER_DNS_FLAG = "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"
-DISABLE_WEBRTC_SCRIPT = """
-for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel"]) {
-  try { Object.defineProperty(window, name, { value: undefined, configurable: false }); }
-  catch (error) {}
+# Runs in every frame before page scripts. WebRTC and WebTransport use UDP, which an HTTP proxy
+# cannot carry; an open WebSocket makes Playwright copy every frame payload into the worker.
+# Workers keep their own constructors; the proxy refuses their plaintext ws:// tunnels.
+DISABLE_SOCKETS_SCRIPT = """
+for (const name of [
+  "RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel",
+  "WebSocket", "WebSocketStream", "WebTransport",
+]) {
+  try {
+    Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false });
+  } catch (error) {}
 }
 """
 
@@ -206,11 +203,11 @@ DEFAULT_LIGHTHOUSE = LighthouseRunner()
 class AutoChecker:
     """Runs the deterministic checklist items against a delivered URL in a sandboxed browser.
 
-    Every browser request is checked twice: a context route validates the URL and aborts unsafe
-    ones early, and the EgressProxy re-validates it (including redirect hops, which routes never
-    see) and pins the connection to the vetted address. Both share one stable-DNS guard per run,
-    so a hostname keeps its first vetted addresses for the whole check. on_blocked receives only
-    the (truncated) host of each refused request.
+    All browser traffic goes through the EgressProxy, which validates every request, redirect
+    hop and tunnel with one stable-DNS guard per run and pins connections to vetted addresses.
+    There is deliberately no Playwright request route: routing copies every request, body
+    included, into this process. on_blocked receives only the (truncated) host of each refused
+    request.
     """
 
     def __init__(
@@ -241,9 +238,7 @@ class AutoChecker:
         blocked = BlockedRequests(self._on_blocked)
         lighthouse: LighthouseScores | None = None
         async with EgressProxy(guard, blocked=blocked) as proxy:
-            reachable, results, chrome_path = await self._browse(
-                url, items, proxy.url, guard, blocked
-            )
+            reachable, results, chrome_path = await self._browse(url, items, proxy.url)
             if reachable and self._lighthouse is not None:
                 lighthouse = await self._lighthouse.run(url, proxy.url, chrome_path=chrome_path)
         if blocked.count:
@@ -255,12 +250,7 @@ class AutoChecker:
         return AutoCheckReport(reachable=reachable, items=results, lighthouse=lighthouse)
 
     async def _browse(
-        self,
-        url: str,
-        items: list[ChecklistItem],
-        proxy_url: str,
-        guard: UrlGuard,
-        blocked: BlockedRequests,
+        self, url: str, items: list[ChecklistItem], proxy_url: str
     ) -> tuple[bool, list[CheckResult], str | None]:
         results: list[CheckResult | None] = [None] * len(items)
         reachable = False
@@ -277,7 +267,7 @@ class AutoChecker:
                     ],
                 )
                 try:
-                    context = await self._new_context(browser, guard, blocked)
+                    context = await self._new_context(browser)
                     reachable = await self._probe(context, url)
                     for index, item in enumerate(items):
                         results[index] = (
@@ -295,9 +285,7 @@ class AutoChecker:
         ]
         return reachable, final, chrome_path
 
-    async def _new_context(
-        self, browser: Browser, guard: UrlGuard, blocked: BlockedRequests
-    ) -> BrowserContext:
+    async def _new_context(self, browser: Browser) -> BrowserContext:
         context = await browser.new_context(
             viewport={"width": 1280, "height": 800},
             java_script_enabled=True,
@@ -308,31 +296,7 @@ class AutoChecker:
         step_ms = self._step_seconds * 1000
         context.set_default_timeout(step_ms)
         context.set_default_navigation_timeout(step_ms)
-        await context.add_init_script(DISABLE_WEBRTC_SCRIPT)
-
-        async def guard_request(route: Route) -> None:
-            target = route.request.url
-            if target.startswith(NO_NETWORK_SCHEMES):
-                with contextlib.suppress(PlaywrightError):
-                    await route.continue_()
-                return
-            try:
-                await guard.validate(target)
-            except UnsafeUrl:
-                blocked.record(target)
-                with contextlib.suppress(PlaywrightError):
-                    await route.abort("blockedbyclient")
-                return
-            with contextlib.suppress(PlaywrightError):
-                await route.continue_()
-
-        async def refuse_websocket(websocket: WebSocketRoute) -> None:
-            blocked.record(websocket.url)
-            with contextlib.suppress(PlaywrightError):
-                await websocket.close()
-
-        await context.route("**/*", guard_request)
-        await context.route_web_socket(ANY_URL, refuse_websocket)
+        await context.add_init_script(DISABLE_SOCKETS_SCRIPT)
         return context
 
     async def _probe(self, context: BrowserContext, url: str) -> bool:

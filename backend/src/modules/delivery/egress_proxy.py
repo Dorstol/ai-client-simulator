@@ -31,6 +31,11 @@ MAX_DOWNSTREAM_BYTES = 64 * 1024 * 1024
 MAX_BLOCKED_HOSTS = 5
 MAX_HOST_CHARS = 253
 MAX_PARSED_TARGET_CHARS = 4096
+# Chrome sends plain http:// to the proxy in absolute form and tunnels https://, wss:// and also
+# plaintext ws:// through CONNECT. A tunnel must therefore open with a TLS handshake record, which
+# refuses ws:// from any browser context, including workers that page init scripts never reach.
+TLS_HANDSHAKE_RECORD = b"\x16"
+ESTABLISHED = b"HTTP/1.1 200 Connection Established\r\n\r\n"
 
 METHOD = re.compile(r"[A-Z]{1,16}")
 VERSION = re.compile(r"HTTP/1\.[01]")
@@ -92,9 +97,10 @@ class BlockedRequests:
 class EgressProxy:
     """Loopback HTTP proxy that every checker browser must send its traffic through.
 
-    Page routes never see redirect hops and Lighthouse's Chrome has no routes at all, so this is
-    the enforcement point: each request, redirect hop and CONNECT tunnel is validated by the
-    UrlGuard and the upstream socket is opened to a vetted address. A proxy lives for one check
+    It is the only enforcement point (page routes would copy every request body into the worker
+    and never see redirect hops): each request, redirect hop and CONNECT tunnel is validated by
+    the UrlGuard, the upstream socket is opened to a vetted address, and a tunnel must carry TLS.
+    Request bodies are relayed in chunks and never buffered. A proxy lives for one check
     and resolves each hostname once, so every later connection to that hostname reuses the same
     vetted addresses and a rebinding DNS answer cannot change the target mid-check.
     """
@@ -200,9 +206,27 @@ class EgressProxy:
         upstream = await self._open(f"https://{authority}/", authority, writer)
         if upstream is None:
             return
-        writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-        await writer.drain()
-        await self._relay(reader, writer, *upstream)
+        upstream_reader, upstream_writer = upstream
+        try:
+            writer.write(ESTABLISHED)
+            await writer.drain()
+            if not await self._opens_with_tls(reader, authority):
+                return
+            upstream_writer.write(TLS_HANDSHAKE_RECORD)
+            await self._relay(reader, writer, upstream_reader, upstream_writer)
+        finally:
+            upstream_writer.close()
+
+    async def _opens_with_tls(self, reader: asyncio.StreamReader, authority: str) -> bool:
+        try:
+            async with asyncio.timeout(HEAD_TIMEOUT_SECONDS):
+                first = await reader.readexactly(1)
+        except (asyncio.IncompleteReadError, TimeoutError):
+            return False
+        if first == TLS_HANDSHAKE_RECORD:
+            return True
+        self.blocked.record(authority)
+        return False
 
     async def _forward(
         self,

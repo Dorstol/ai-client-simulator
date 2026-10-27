@@ -20,6 +20,8 @@ from tests.unit.delivery.conftest import StubResolver
 
 type Handler = Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable[None]]
 
+TLS_CLIENT_HELLO_START = b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03"
+
 
 def allow_loopback(ip: IPv4Address | IPv6Address) -> bool:
     return ip == IPv4Address("127.0.0.1") or is_public_ip(ip)
@@ -232,14 +234,54 @@ async def test_connect_tunnels_bytes_to_vetted_ip(
     writer.write(f"CONNECT site.test:{echo_port} HTTP/1.1\r\nHost: site.test\r\n\r\n".encode())
     await writer.drain()
     established = await reader.readuntil(b"\r\n\r\n")
-    writer.write(b"ping")
+    writer.write(TLS_CLIENT_HELLO_START)
     await writer.drain()
-    echoed = await reader.readexactly(4)
+    echoed = await reader.readexactly(len(TLS_CLIENT_HELLO_START))
     writer.close()
 
     assert status_of(established) == 200
-    assert echoed == b"ping"
+    assert echoed == TLS_CLIENT_HELLO_START
     assert connector.calls == [("127.0.0.1", echo_port)]
+    assert proxy.blocked.count == 0
+
+
+async def test_connect_tunnel_refuses_plaintext_such_as_a_websocket_handshake(
+    resolver: StubResolver,
+) -> None:
+    # Chrome tunnels every WebSocket through CONNECT, ws:// in plaintext; https and wss start
+    # with a TLS record. Workers open sockets too, and no page script can stop them.
+    upstream_bytes: list[bytes] = []
+    done = asyncio.Event()
+
+    async def record(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        upstream_bytes.append(await reader.read())
+        writer.close()
+        done.set()
+
+    async with upstream_server(record) as port:
+        guard = UrlGuard(
+            resolver=resolver, ip_policy=allow_loopback, allowed_ports=frozenset({port})
+        )
+        async with EgressProxy(guard) as running:
+            reader, writer = await asyncio.open_connection("127.0.0.1", running.port)
+            writer.write(f"CONNECT site.test:{port} HTTP/1.1\r\n\r\n".encode())
+            await writer.drain()
+            established = await reader.readuntil(b"\r\n\r\n")
+            writer.write(
+                b"GET /socket HTTP/1.1\r\nHost: site.test\r\nUpgrade: websocket\r\n"
+                b"Connection: Upgrade\r\n\r\n"
+            )
+            await writer.drain()
+            async with asyncio.timeout(5):
+                remainder = await reader.read()
+                await done.wait()
+            writer.close()
+
+    assert status_of(established) == 200
+    assert remainder == b""
+    assert upstream_bytes == [b""]
+    assert running.blocked.count == 1
+    assert running.blocked.hosts == {"site.test"}
 
 
 @pytest.mark.parametrize("host", ["rebind.test", "own-ip.test", "wireserver.test"])

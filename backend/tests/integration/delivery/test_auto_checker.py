@@ -19,10 +19,11 @@ from src.modules.delivery.egress_proxy import (
 from src.modules.delivery.url_guard import UrlGuard, is_public_ip
 from src.modules.library.schemas import ChecklistItem, ChecklistKind
 
-from tests.unit.delivery.conftest import StubResolver
+from tests.unit.delivery.conftest import RSS_GROWTH_LIMIT_BYTES, StubResolver, peak_rss_bytes
 
 MISSING_LIGHTHOUSE = LighthouseRunner(("/nonexistent/bin/npx", "--no-install", "lighthouse"))
-FLOOD_REQUESTS = 1500
+# Distinct hosts, well above the five the record keeps.
+FLOOD_REQUESTS = 40
 
 HOME = """<!doctype html>
 <html><head>
@@ -46,22 +47,35 @@ HOSTILE = """<!doctype html>
 <img src="http://rebind.test:{v4}/rebind.png">
 <script>
   try {{ new WebSocket("ws://127.0.0.1:{v4}/socket"); }} catch (error) {{}}
+  document.body.append("sockets: " + typeof WebSocket);
+  const worker = "try {{ new WebSocket('ws://127.0.0.1:{v4}/socket-worker'); }} catch (e) {{}}";
+  new Worker(URL.createObjectURL(new Blob([worker])));
   fetch("http://metadata.internal/computeMetadata/v1/").catch(() => {{}});
 </script>
 </body></html>"""
 
 BOUNCE_ONLY = """<!doctype html><html><body><h1>Bounce</h1><img src="/bounce"></body></html>"""
 
-# Synchronous requests finish one by one before the load event, so every one of them is routed
-# (and blocked) before the probe navigation returns.
+# Synchronous requests finish one by one before the load event, so every one of them reaches
+# the proxy (and is refused) before the probe navigation returns.
 FLOOD = """<!doctype html><html><body><h1>Flood</h1><script>
-  const padding = "p".repeat(1024 * 1024);
+  const padding = "p".repeat(16 * 1024);
   for (let i = 0; i < {count}; i++) {{
     const request = new XMLHttpRequest();
     const target = "http://10." + (i >> 8) + "." + (i & 255) + ".1/" + padding + "?" + i;
     request.open("GET", target, false);
     try {{ request.send(); }} catch (error) {{}}
   }}
+</script></body></html>"""
+
+# Only the request URL is needed to refuse these, yet Playwright request routing would have
+# copied each 30 MB body into the worker.
+BODY_FLOOD = """<!doctype html><html><body><h1>Uploads</h1><script>
+  const body = "b".repeat(30000000);
+  fetch("http://10.0.0.5/upload", {{ method: "POST", body }}).catch(() => {{}});
+  const request = new XMLHttpRequest();
+  request.open("PUT", "http://169.254.169.254/latest/api/token");
+  request.send(body);
 </script></body></html>"""
 
 
@@ -84,6 +98,8 @@ class FixtureSite:
             return 200, {}, BOUNCE_ONLY
         if path == "/flood":
             return 200, {}, FLOOD.format(count=FLOOD_REQUESTS)
+        if path == "/body-flood":
+            return 200, {}, BODY_FLOOD.format()
         if path == "/bounce":
             return 302, {"Location": f"http://[::1]:{self.v6_port}/leak-redirect.png"}, ""
         if path == "/redirect-out":
@@ -253,13 +269,18 @@ async def test_requests_to_private_targets_are_aborted(ipv6_site: FixtureSite) -
     resolver = site_resolver()
 
     report = await make_checker(ipv6_site, resolver=resolver, blocked_hosts=blocked_hosts).run(
-        ipv6_site.url("/hostile"), [auto("hostile", "page_has_text", text="hostile page")]
+        ipv6_site.url("/hostile"),
+        [
+            auto("hostile", "page_has_text", text="hostile page"),
+            auto("sockets", "page_has_text", text="sockets: undefined"),
+        ],
     )
 
     assert report.reachable
-    assert report.items[0].passed
+    assert [item.passed for item in report.items] == [True, True]
     assert "/bounce" in ipv6_site.hits
-    assert "/socket" not in ipv6_site.hits
+    # Pages have no WebSocket; a worker's plaintext socket reaches the proxy and is refused there.
+    assert not {"/socket", "/socket-worker"} & set(ipv6_site.hits)
     assert not {"/leak-literal.png", "/leak-redirect.png"} & set(ipv6_site.v6_hits)
     assert {
         "169.254.169.254",
@@ -285,7 +306,7 @@ async def test_the_same_page_reaches_loopback_when_the_policy_allows_it(
     ).run(ipv6_site.url("/hostile"), [auto("hostile", "page_has_text", text="hostile page")])
 
     assert {"/leak-literal.png", "/leak-redirect.png"} <= set(ipv6_site.v6_hits)
-    assert "/socket" not in ipv6_site.hits
+    assert not {"/socket", "/socket-worker"} & set(ipv6_site.hits)
 
 
 async def test_subresource_redirect_to_private_target_is_blocked_by_the_proxy(
@@ -332,17 +353,32 @@ async def test_flood_of_blocked_requests_keeps_bounded_state(
     monkeypatch.setattr(auto_checker, "BlockedRequests", SpyBlockedRequests)
     started = time.monotonic()
 
-    checker = make_checker(site, budget_seconds=120.0, step_seconds=110.0)
-
-    report = await checker.run(site.url("/flood"), [])
+    report = await make_checker(site).run(site.url("/flood"), [])
 
     assert report.reachable
-    assert time.monotonic() - started < 110
+    assert time.monotonic() - started < 30
     [recorder] = recorders
     assert recorder.count >= FLOOD_REQUESTS
     assert len(recorder.hosts) == MAX_BLOCKED_HOSTS
     assert all(len(host) <= MAX_HOST_CHARS for host in recorder.hosts)
     assert vars(recorder).keys() == {"count", "hosts", "_on_blocked"}
+
+
+async def test_large_request_bodies_to_blocked_targets_stay_in_the_browser(
+    site: FixtureSite,
+) -> None:
+    blocked_hosts: list[str] = []
+    checker = make_checker(site, blocked_hosts=blocked_hosts)
+    await checker.run(site.url("/"), [])
+    before = peak_rss_bytes()
+
+    report = await checker.run(
+        site.url("/body-flood"), [auto("uploads", "page_has_text", text="uploads")]
+    )
+
+    assert peak_rss_bytes() - before < RSS_GROWTH_LIMIT_BYTES
+    assert report.items[0].passed
+    assert {"10.0.0.5", "169.254.169.254"} <= set(blocked_hosts)
 
 
 async def test_unsafe_url_is_never_opened() -> None:
