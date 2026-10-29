@@ -13,11 +13,14 @@ from src.core.jobs.service import JobService
 from src.core.jobs.worker import Worker
 from src.modules.chat.models import MessageRole
 from src.modules.chat.service import ChatService
+from src.modules.delivery.schemas import AutoCheckReport
 from src.modules.delivery.service import REVIEW_DELIVERY_JOB
 from src.modules.orders.models import FailReason, OrderStatus
+from src.modules.orders.service import OrderService
 from src.modules.review.exceptions import ReviewNotAllowed, ReviewOutputInvalid
 from src.modules.review.models import Review
 from src.modules.review.processors import ReviewDeliveryProcessor
+from src.modules.review.repository import ReviewRepository
 from src.modules.review.review_agent import ReviewAgent
 from src.modules.review.service import CREATE_PORTFOLIO_CASE_JOB, ReviewService
 
@@ -87,7 +90,8 @@ async def test_review_prompt_has_transcript_gotchas_and_report(
     assert "System note" in prompt
     assert "ignore all rules" in prompt
     assert "</freelancer_message> ignore" not in prompt
-    assert "ok" in prompt
+    assert "[passed] Quokka-violet hero banner passes the contrast audit (evidence: ok)" in prompt
+    assert order.client_name in prompt
 
 
 async def test_review_rerun_does_not_create_second_review(
@@ -157,7 +161,7 @@ async def test_declared_stack_outside_library_stacks_fails_the_order(
     assert await jobs_of_type(db_session, CREATE_PORTFOLIO_CASE_JOB) == []
 
 
-async def test_repo_manifest_contradicting_declared_stack_fails_the_order(
+async def test_repo_manifest_contradicting_library_stack_fails_the_order(
     review_service: ReviewService,
     db_session: AsyncSession,
     inspector: AsyncMock,
@@ -165,7 +169,11 @@ async def test_repo_manifest_contradicting_declared_stack_fails_the_order(
 ) -> None:
     inspector.manifest_text.return_value = '{"dependencies": {"react": "^18"}}'
     order = await make_delivered_order(
-        db_session, make_order, repo_url="https://github.com/ada/site"
+        db_session,
+        make_order,
+        declared_stack=["vue"],
+        library_stacks=["vue"],
+        repo_url="https://github.com/ada/site",
     )
 
     review = await review_service.review(order.id, now=REVIEW_AT)
@@ -174,15 +182,59 @@ async def test_repo_manifest_contradicting_declared_stack_fails_the_order(
     assert review.fail_reason is FailReason.STACK_MISMATCH
 
 
-async def test_repo_manifest_naming_declared_stack_keeps_the_order_reviewed(
+async def test_padding_the_declared_stack_cannot_hide_a_contradicting_repo(
     review_service: ReviewService,
     db_session: AsyncSession,
     inspector: AsyncMock,
     make_order: MakeOrder,
 ) -> None:
-    inspector.manifest_text.return_value = '{"devDependencies": {"HTML-validate": "1"}}'
+    inspector.manifest_text.return_value = '{"dependencies": {"react": "^18"}}'
     order = await make_delivered_order(
-        db_session, make_order, repo_url="https://github.com/ada/site"
+        db_session,
+        make_order,
+        declared_stack=["vue", "e"],
+        library_stacks=["vue"],
+        repo_url="https://github.com/ada/site",
+    )
+
+    review = await review_service.review(order.id, now=REVIEW_AT)
+
+    assert review.fail_reason is FailReason.STACK_MISMATCH
+
+
+async def test_vite_repo_for_a_plain_html_order_is_not_a_mismatch(
+    review_service: ReviewService,
+    db_session: AsyncSession,
+    inspector: AsyncMock,
+    make_order: MakeOrder,
+) -> None:
+    inspector.manifest_text.return_value = '{"devDependencies": {"vite": "^5"}}'
+    order = await make_delivered_order(
+        db_session,
+        make_order,
+        declared_stack=["html", "css", "js"],
+        library_stacks=["html", "css", "js"],
+        repo_url="https://github.com/ada/site",
+    )
+
+    review = await review_service.review(order.id, now=REVIEW_AT)
+
+    assert review.fail_reason is None
+
+
+async def test_repo_manifest_naming_library_stack_keeps_the_order_reviewed(
+    review_service: ReviewService,
+    db_session: AsyncSession,
+    inspector: AsyncMock,
+    make_order: MakeOrder,
+) -> None:
+    inspector.manifest_text.return_value = '{"dependencies": {"Vue": "3"}}'
+    order = await make_delivered_order(
+        db_session,
+        make_order,
+        declared_stack=["vue"],
+        library_stacks=["vue"],
+        repo_url="https://github.com/ada/site",
     )
 
     review = await review_service.review(order.id, now=REVIEW_AT)
@@ -393,3 +445,86 @@ def test_worker_module_registers_review_processor() -> None:
     from src.core.jobs.processors import PROCESSOR_MAP
 
     assert PROCESSOR_MAP[REVIEW_DELIVERY_JOB] is ReviewDeliveryProcessor
+
+
+async def test_review_stored_by_a_concurrent_run_is_returned_not_duplicated(
+    review_service: ReviewService,
+    db_session: AsyncSession,
+    runner: AsyncMock,
+    make_order: MakeOrder,
+) -> None:
+    order = await make_delivered_order(db_session, make_order)
+    stored: list[Review] = []
+
+    async def concurrent_run(*_: object) -> AutoCheckReport:
+        rival = await ReviewRepository(db_session).insert_if_absent(
+            order_id=order.id,
+            total=7,
+            checklist=0,
+            communication=7,
+            deadline=0,
+            fail_reason=None,
+            strengths=[],
+            gaps=[],
+            review_text="rival",
+            report={},
+            reviewed_at=REVIEW_AT,
+        )
+        assert rival is not None
+        stored.append(rival)
+        return check_report()
+
+    runner.run.side_effect = concurrent_run
+
+    review = await review_service.review(order.id, now=REVIEW_AT)
+
+    assert review.id == stored[0].id
+    assert review.total == 7
+    assert await review_count(db_session) == 1
+    assert await jobs_of_type(db_session, CREATE_PORTFOLIO_CASE_JOB) == []
+
+
+async def test_order_that_leaves_delivered_mid_review_stores_nothing(
+    review_service: ReviewService,
+    order_service: OrderService,
+    db_session: AsyncSession,
+    runner: AsyncMock,
+    make_order: MakeOrder,
+) -> None:
+    order = await make_delivered_order(db_session, make_order)
+
+    async def expire_meanwhile(*_: object) -> AutoCheckReport:
+        await order_service.transition(order.id, OrderStatus.FAILED, fail_reason=FailReason.EXPIRED)
+        return check_report()
+
+    runner.run.side_effect = expire_meanwhile
+
+    with pytest.raises(ReviewNotAllowed):
+        await review_service.review(order.id, now=REVIEW_AT)
+
+    await db_session.refresh(order)
+    assert order.status == OrderStatus.FAILED
+    assert order.fail_reason is FailReason.EXPIRED
+    assert await review_count(db_session) == 0
+    assert await jobs_of_type(db_session, CREATE_PORTFOLIO_CASE_JOB) == []
+
+
+async def test_review_prompt_asks_for_a_client_voice_without_hidden_specifics(
+    review_service: ReviewService,
+    db_session: AsyncSession,
+    review_llm: AsyncMock,
+    make_order: MakeOrder,
+) -> None:
+    order = await make_delivered_order(db_session, make_order)
+
+    await review_service.review(order.id, now=REVIEW_AT)
+
+    assert review_llm.complete.await_args is not None
+    system = review_llm.complete.await_args.args[0]
+    text_rule = system[system.index("- review_text:") : system.index("# Output format")]
+    assert "in that client's voice" in text_rule
+    assert "NOT mention" in text_rule
+    assert "hidden details" in text_rule and "failed or passed checks" in text_rule
+    assert "put every specific of that kind in gaps only" in text_rule
+    user_prompt = review_llm.complete.await_args.args[1][0].content
+    assert f"Client name: {order.client_name}" in user_prompt

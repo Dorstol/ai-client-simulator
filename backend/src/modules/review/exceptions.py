@@ -13,3 +13,8 @@ class ReviewOutputInvalid(AppException):
     # partial review.
     def __init__(self) -> None:
         super().__init__("REVIEW_OUTPUT_INVALID", "The review model returned unusable output", 502)
+
+
+class ReviewNotFound(AppException):
+    def __init__(self) -> None:
+        super().__init__("REVIEW_NOT_FOUND", "No review exists for this order", 404)

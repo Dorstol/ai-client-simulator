@@ -19,7 +19,7 @@ from src.modules.library.service import LibraryService
 from src.modules.orders.exceptions import InvalidOrderTransition
 from src.modules.orders.models import Order, OrderStatus
 from src.modules.orders.service import OrderService
-from src.modules.review.exceptions import ReviewNotAllowed
+from src.modules.review.exceptions import ReviewNotAllowed, ReviewNotFound
 from src.modules.review.grading import Grade, GradeInputs, grade
 from src.modules.review.models import Review
 from src.modules.review.repository import ReviewRepository
@@ -92,6 +92,13 @@ class ReviewService:
             self._inspector = RepoInspector()
         return self._inspector
 
+    async def get_for_user(self, order_id: uuid.UUID, user_id: uuid.UUID) -> Review:
+        await self.order_service.get(order_id, user_id)
+        review = await self.repository.get_by_order(order_id)
+        if review is None:
+            raise ReviewNotFound()
+        return review
+
     async def review(self, order_id: uuid.UUID, *, now: datetime) -> Review:
         """Review a delivered order; idempotent, so a re-run returns the stored review."""
         existing = await self.repository.get_by_order(order_id)
@@ -116,7 +123,7 @@ class ReviewService:
         stack_ok = declared_in_library(declared, library_order.stacks)
         if stack_ok and order.repo_url:
             manifest = await self.inspector.manifest_text(order.repo_url)
-            stack_ok = not manifest_contradicts(declared, manifest)
+            stack_ok = not manifest_contradicts(library_order.stacks, manifest)
         report = await self.runner.run(order.delivered_url, checklist)
         output = await self.agent.review(
             build_review_input(
@@ -144,8 +151,10 @@ class ReviewService:
         stack_ok: bool,
         now: datetime,
     ) -> Review:
+        # Plain value: a rollback below expires the order instance.
+        order_id = order.id
         review = await self.repository.insert_if_absent(
-            order_id=order.id,
+            order_id=order_id,
             total=result.total,
             checklist=result.checklist,
             communication=result.communication,
@@ -158,28 +167,28 @@ class ReviewService:
             reviewed_at=now,
         )
         if review is None:
-            return await self._stored(order.id)
+            return await self._stored(order_id)
         target = OrderStatus.FAILED if result.fail_reason else OrderStatus.REVIEWED
         if target == OrderStatus.REVIEWED:
             await self.job_service.enqueue(
                 CREATE_PORTFOLIO_CASE_JOB,
-                {"order_id": str(order.id)},
+                {"order_id": str(order_id)},
                 run_at=now,
-                dedupe_key=f"portfolio:{order.id}",
+                dedupe_key=f"portfolio:{order_id}",
                 commit=False,
             )
         try:
             # One commit stores the review, the portfolio job and the new status together.
             await self.order_service.transition(
-                order.id,
+                order_id,
                 target,
                 fail_reason=result.fail_reason,
                 expected_from={OrderStatus.DELIVERED},
             )
         except InvalidOrderTransition:
             await self.session.rollback()
-            logger.warning("Review dropped, order is no longer delivered order_id=%s", order.id)
-            return await self._stored(order.id)
+            logger.warning("Review dropped, order is no longer delivered order_id=%s", order_id)
+            return await self._stored(order_id)
         return review
 
     async def _stored(self, order_id: uuid.UUID) -> Review:

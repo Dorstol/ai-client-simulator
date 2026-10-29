@@ -70,8 +70,15 @@ def test_load_requires_scenario_for_auto_items(tmp_path: Path, write_order: Writ
         LibraryLoader().load_dir(tmp_path)
 
 
+def test_load_requires_at_least_one_auto_item(tmp_path: Path, write_order: WriteOrder) -> None:
+    write_order(tmp_path, checklist=[{"id": "x", "description": "d", "kind": "ai"}])
+
+    with pytest.raises(LibraryValidationError, match="automatic"):
+        LibraryLoader().load_dir(tmp_path)
+
+
 def test_load_rejects_duplicate_checklist_ids(tmp_path: Path, write_order: WriteOrder) -> None:
-    item = {"id": "same", "description": "d", "kind": "ai"}
+    item = {"id": "same", "description": "d", "kind": "auto", "scenario": "page_has_title"}
     write_order(tmp_path, checklist=[item, item])
 
     with pytest.raises(LibraryValidationError, match="unique"):

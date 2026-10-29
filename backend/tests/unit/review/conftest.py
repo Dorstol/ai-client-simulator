@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
@@ -12,6 +13,7 @@ from src.core.llm import LLMClient
 from src.modules.chat.service import ChatService
 from src.modules.delivery.checker_runner import CheckerRunner
 from src.modules.delivery.schemas import AutoCheckReport, CheckResult
+from src.modules.library.models import LibraryOrder
 from src.modules.library.service import LibraryService
 from src.modules.orders.models import Order, OrderStatus
 from src.modules.orders.service import OrderService
@@ -122,12 +124,18 @@ async def make_delivered_order(
     *,
     declared_stack: list[str] | None = None,
     repo_url: str | None = None,
+    library_stacks: list[str] | None = None,
+    owner_id: uuid.UUID | None = None,
 ) -> Order:
-    order = await make_order(OrderStatus.DELIVERED)
+    order = await make_order(OrderStatus.DELIVERED, owner_id=owner_id)
     order.deadline_at = DEADLINE_AT
     order.delivered_at = DELIVERED_AT
     order.delivered_url = DELIVERED_URL
     order.declared_stack = declared_stack or ["html"]
     order.repo_url = repo_url
+    if library_stacks is not None:
+        library_order = await db_session.get(LibraryOrder, order.library_order_id)
+        assert library_order is not None
+        library_order.stacks = library_stacks
     await db_session.flush()
     return order

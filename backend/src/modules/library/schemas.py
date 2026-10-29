@@ -110,6 +110,10 @@ class LibraryOrderCreate(BaseSchema):
             self.change_request and self.change_request.strip()
         ):
             raise ValueError("change_request is required for persona changes_requirements")
+        if not any(item.kind is ChecklistKind.AUTO for item in self.checklist):
+            raise ValueError(
+                "checklist needs at least one automatic item; ai items are context only"
+            )
         ids = [item.id for item in self.checklist]
         if len(set(ids)) != len(ids):
             raise ValueError("checklist item ids must be unique")

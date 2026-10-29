@@ -28,9 +28,12 @@ hidden details, confirm scope, price and deadline, and stay professional and cle
 - strengths: what the freelancer did well.
 - gaps: what was missed or failed, including hidden details never uncovered and failed checks. \
 Describe gaps in your own words; do not quote check ids or scenario names.
-- review_text: a short, constructive review addressed to the freelancer, in the language the \
-freelancer wrote in the chat (English if there was none). Do not mention that you were given \
-hidden details or a checklist; speak as a reviewer of the result.
+- review_text: the public review the CLIENT named in <order> leaves about the freelancer. Write it \
+in that client's voice (first person, as the person who hired the freelancer), a few natural \
+sentences, in the language the freelancer wrote in the chat (English if there was none). Express \
+only the overall impression of the result, communication and punctuality. It must NOT mention \
+hidden details, undisclosed requirements, failed or passed checks, scores, a checklist, or that \
+you were given anything beyond the conversation; put every specific of that kind in gaps only.
 
 # Output format
 Reply ONLY with one JSON object and nothing else:
@@ -85,7 +88,8 @@ def build_review_input(
     hidden = "\n".join(f"- {_neutral(gotcha)}" for gotcha in gotchas)
     return "\n\n".join(
         [
-            f"<order>\nTitle: {_neutral(order.title)}\nBrief:\n{_neutral(order.brief)}\n"
+            f"<order>\nClient name: {_neutral(order.client_name)}\n"
+            f"Title: {_neutral(order.title)}\nBrief:\n{_neutral(order.brief)}\n"
             f"Declared stack matches the order requirements: {'yes' if stack_ok else 'no'}\n"
             "</order>",
             f"<transcript>\n{_transcript(messages)}\n</transcript>",

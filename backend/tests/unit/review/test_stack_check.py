@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 import pytest
 from src.modules.review.stack_check import (
@@ -17,9 +19,26 @@ def test_declared_stack_must_overlap_library_stacks(declared: list[str], expecte
     assert declared_in_library(declared, ["vue", "nuxt"]) is expected
 
 
-def test_manifest_contradicts_only_when_it_names_no_declared_stack() -> None:
-    assert manifest_contradicts(["vue"], '{"dependencies": {"react": "1"}}') is True
-    assert manifest_contradicts(["vue"], '{"dependencies": {"Vue": "1"}}') is False
+REACT_ONLY = '{"dependencies": {"react": "^18", "react-dom": "^18"}}'
+VITE_ONLY = '{"devDependencies": {"vite": "^5"}}'
+
+
+def test_undetectable_stacks_never_contradict() -> None:
+    assert manifest_contradicts(["html", "css", "js"], VITE_ONLY) is False
+    assert manifest_contradicts(["html", "css", "js"], REACT_ONLY) is False
+
+
+def test_vue_order_with_react_only_repo_contradicts() -> None:
+    assert manifest_contradicts(["vue"], REACT_ONLY) is True
+
+
+def test_vue_order_with_vue_or_nuxt_repo_does_not_contradict() -> None:
+    assert manifest_contradicts(["vue"], '{"dependencies": {"Vue": "3"}}') is False
+    assert manifest_contradicts(["vue"], '{"dependencies": {"nuxt": "3"}}') is False
+
+
+def test_repo_without_a_known_framework_does_not_contradict() -> None:
+    assert manifest_contradicts(["vue"], VITE_ONLY) is False
     assert manifest_contradicts(["vue"], None) is False
 
 
@@ -39,13 +58,45 @@ async def test_inspector_reads_manifests_from_raw_github() -> None:
     assert seen[0] == "https://raw.githubusercontent.com/ada/site/HEAD/package.json"
 
 
-async def test_inspector_returns_none_for_private_or_non_github_repos() -> None:
+async def test_inspector_returns_none_for_private_repo() -> None:
     client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(404)))
-    inspector = RepoInspector(client)
 
-    assert await inspector.manifest_text("https://github.com/ada/private") is None
+    assert await RepoInspector(client).manifest_text("https://github.com/ada/private") is None
+
+
+async def test_inspector_makes_no_request_for_non_github_or_missing_urls() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, text="vue")
+
+    inspector = RepoInspector(httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
     assert await inspector.manifest_text("https://evil.example.com/ada/site") is None
+    assert await inspector.manifest_text("https://github.com.evil.example/ada/site") is None
     assert await inspector.manifest_text(None) is None
+    assert seen == []
+
+
+async def test_inspector_has_one_overall_deadline_for_all_manifests() -> None:
+    calls = 0
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.2)
+        return httpx.Response(404)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(slow))
+    inspector = RepoInspector(client, deadline_seconds=0.3)
+
+    assert await inspector.manifest_text("https://github.com/ada/site") is None
+    assert calls == 2
+
+
+def test_inspector_default_client_ignores_environment_settings() -> None:
+    assert RepoInspector.build_client().trust_env is False
 
 
 async def test_inspector_treats_network_errors_as_no_information() -> None:

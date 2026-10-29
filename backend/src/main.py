@@ -12,6 +12,7 @@ from src.modules.delivery.router import router as delivery_router
 from src.modules.feed.router import router as feed_router
 from src.modules.orders.router import router as orders_router
 from src.modules.profiles.router import router as profiles_router
+from src.modules.review.router import router as review_router
 from src.modules.users.router import router as users_router
 
 
@@ -118,6 +119,7 @@ app.include_router(orders_router, prefix="/api/v1")
 app.include_router(feed_router, prefix="/api/v1")
 app.include_router(chat_router, prefix="/api/v1")
 app.include_router(delivery_router, prefix="/api/v1")
+app.include_router(review_router, prefix="/api/v1")
 
 
 @app.get("/llms.txt", response_class=PlainTextResponse, include_in_schema=False)
