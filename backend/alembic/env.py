@@ -13,6 +13,7 @@ from src.modules.library import models as library_models  # noqa: F401  # pyrigh
 from src.modules.notifications import models as notifications_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.orders import models as orders_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.profiles import models as profiles_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from src.modules.review import models as review_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.users import models as users_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 target_metadata = Base.metadata

@@ -13,14 +13,13 @@ from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ValidationError
 
+from src.modules.delivery.checker_protocol import BUDGET_SECONDS, STEP_SECONDS
 from src.modules.delivery.scenarios import SCENARIOS, Scenario
 from src.modules.delivery.schemas import AutoCheckReport, CheckResult, LighthouseScores
 from src.modules.library.schemas import ChecklistItem, ChecklistKind
 
 logger = logging.getLogger(__name__)
 
-BUDGET_SECONDS = 60.0
-STEP_SECONDS = 10.0
 SETTLE_MILLISECONDS = 2000
 CLOSE_TIMEOUT_SECONDS = 5.0
 LIGHTHOUSE_COMMAND = ("npx", "--no-install", "lighthouse")

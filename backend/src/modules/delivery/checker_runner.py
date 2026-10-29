@@ -34,13 +34,14 @@ from beartype import beartype
 from pydantic import ValidationError
 
 from src.core.config import settings
-from src.modules.delivery.auto_checker import BUDGET_SECONDS, STEP_SECONDS
 from src.modules.delivery.checker_protocol import (
+    BUDGET_SECONDS,
     CHILD_MODULE,
     EXIT_OK,
     EXIT_RESOURCE_LIMIT,
     MAX_REQUEST_BYTES,
     MAX_RESULT_BYTES,
+    STEP_SECONDS,
 )
 from src.modules.delivery.egress_proxy import BlockedHook, BlockedRequests, EgressProxy
 from src.modules.delivery.exceptions import UnsafeUrl
