@@ -1,0 +1,69 @@
+{
+  "brand": {
+    "name": "Simulador de freelance",
+    "mark": "{framed} de freelance",
+    "framed": "Simulador"
+  },
+  "app": {
+    "skipToContent": "Saltar al contenido",
+    "metaDescription": "Practica pedidos freelance reales de principio a fin: brief, negociación, plazo, entrega y una reseña del cliente para tu portafolio."
+  },
+  "nav": {
+    "signIn": "Iniciar sesión",
+    "signOut": "Cerrar sesión",
+    "language": "Idioma de la interfaz",
+    "account": "Sesión iniciada como {name}"
+  },
+  "sim": {
+    "label": "simulado",
+    "hint": "Generado por la plataforma. No hay una persona real detrás.",
+    "notice": "Los clientes, los competidores y sus ofertas son simulados. Tu trabajo y tus plazos son reales.",
+    "legend": "Una marca magenta discontinua indica que algo es simulado."
+  },
+  "login": {
+    "metaTitle": "Iniciar sesión",
+    "title": "Tu primer pedido freelance, antes de tu primer cliente",
+    "lead": "Elige un pedido, acuerda con el cliente el alcance, el precio y el plazo, entrega a tiempo un sitio que funcione y suma una reseña a tu portafolio.",
+    "cta": "Iniciar sesión con Google",
+    "pending": "Abriendo Google…",
+    "error": "No se pudo conectar con el servicio de inicio de sesión. Revisa tu conexión e inténtalo de nuevo.",
+    "timeNote": "Un pedido de tres días dura tres días reales."
+  },
+  "slip": {
+    "label": "Pedido de ejemplo",
+    "difficulty": "Fácil",
+    "title": "Landing para una panadería de barrio",
+    "brief": "Una página con el menú, el horario y un mapa. La dueña la revisa primero en el móvil.",
+    "budget": "Presupuesto",
+    "deadline": "Tiempo restante",
+    "deadlineValue": "{days} d {clock}",
+    "market": "Mercado",
+    "responses": "Propuestas",
+    "lowestBid": "Oferta más baja",
+    "viewing": "{count} mirando ahora",
+    "online": "Cliente en línea",
+    "waits": "Espera respuesta hasta mañana",
+    "client": "Cliente: {name}",
+    "clientName": "Marta, dueña de la panadería"
+  },
+  "callback": {
+    "metaTitle": "Iniciando sesión",
+    "pendingTitle": "Iniciando sesión",
+    "pendingLead": "Confirmando tu cuenta de Google. Tarda un segundo.",
+    "errorTitle": "No se completó el inicio de sesión",
+    "errorMissingCode": "El enlace de inicio de sesión no trae código de autorización. Empieza de nuevo desde la página de inicio de sesión.",
+    "errorDenied": "Se canceló el inicio de sesión con Google. Empieza de nuevo cuando quieras.",
+    "errorRejected": "Google no confirmó este inicio de sesión; puede que el enlace ya se haya usado. Empieza de nuevo desde la página de inicio de sesión.",
+    "errorNetwork": "No se pudo conectar con el servidor. Revisa tu conexión y empieza de nuevo.",
+    "back": "Volver a iniciar sesión"
+  },
+  "home": {
+    "metaTitle": "Pedidos",
+    "greeting": "Hola, {name}",
+    "lead": "Aquí aparecerán los pedidos que encajan con tu stack y tu nivel. El feed llega en la próxima versión.",
+    "guestTitle": "Practica un pedido freelance completo, de principio a fin",
+    "guestLead": "Inicia sesión para recibir pedidos, hablar con clientes y armar un portafolio con reseñas.",
+    "guestCta": "Iniciar sesión",
+    "loading": "Cargando tu sesión…"
+  }
+}

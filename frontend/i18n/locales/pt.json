@@ -1,0 +1,69 @@
+{
+  "brand": {
+    "name": "Simulador de freelance",
+    "mark": "{framed} de freelance",
+    "framed": "Simulador"
+  },
+  "app": {
+    "skipToContent": "Pular para o conteúdo",
+    "metaDescription": "Pratique pedidos de freelance reais do início ao fim: briefing, negociação, prazo, entrega e uma avaliação do cliente para o seu portfólio."
+  },
+  "nav": {
+    "signIn": "Entrar",
+    "signOut": "Sair",
+    "language": "Idioma da interface",
+    "account": "Conectado como {name}"
+  },
+  "sim": {
+    "label": "simulado",
+    "hint": "Gerado pela plataforma. Não há uma pessoa real por trás.",
+    "notice": "Clientes, concorrentes e seus lances são simulados. Seu trabalho e seus prazos são reais.",
+    "legend": "Uma marca magenta tracejada indica algo simulado."
+  },
+  "login": {
+    "metaTitle": "Entrar",
+    "title": "Seu primeiro pedido de freelance, antes do seu primeiro cliente",
+    "lead": "Escolha um pedido, combine escopo, preço e prazo com o cliente, entregue um site funcionando no prazo e ganhe uma avaliação para o portfólio.",
+    "cta": "Entrar com o Google",
+    "pending": "Abrindo o Google…",
+    "error": "Não foi possível acessar o serviço de login. Verifique sua conexão e tente de novo.",
+    "timeNote": "Um pedido de três dias leva três dias de verdade."
+  },
+  "slip": {
+    "label": "Pedido de exemplo",
+    "difficulty": "Fácil",
+    "title": "Landing page para uma padaria de bairro",
+    "brief": "Uma página com o cardápio, o horário e um mapa. A dona confere primeiro pelo celular.",
+    "budget": "Orçamento",
+    "deadline": "Tempo restante",
+    "deadlineValue": "{days} d {clock}",
+    "market": "Mercado",
+    "responses": "Propostas",
+    "lowestBid": "Menor lance",
+    "viewing": "{count} vendo agora",
+    "online": "Cliente online",
+    "waits": "Espera resposta até amanhã",
+    "client": "Cliente: {name}",
+    "clientName": "Marta, dona da padaria"
+  },
+  "callback": {
+    "metaTitle": "Entrando",
+    "pendingTitle": "Entrando na sua conta",
+    "pendingLead": "Confirmando sua conta do Google. Leva um segundo.",
+    "errorTitle": "O login não foi concluído",
+    "errorMissingCode": "O link de login não tem código de autorização. Comece de novo pela página de login.",
+    "errorDenied": "O login com o Google foi cancelado. Comece de novo quando quiser.",
+    "errorRejected": "O Google não confirmou este login; o link pode já ter sido usado. Comece de novo pela página de login.",
+    "errorNetwork": "Não foi possível acessar o servidor. Verifique sua conexão e comece de novo.",
+    "back": "Voltar para o login"
+  },
+  "home": {
+    "metaTitle": "Pedidos",
+    "greeting": "Olá, {name}",
+    "lead": "Aqui vão aparecer os pedidos que combinam com seu stack e seu nível. O feed chega na próxima versão.",
+    "guestTitle": "Pratique um pedido de freelance completo, do início ao fim",
+    "guestLead": "Entre para receber pedidos, conversar com clientes e montar um portfólio com avaliações.",
+    "guestCta": "Entrar",
+    "loading": "Carregando sua sessão…"
+  }
+}

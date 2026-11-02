@@ -1,0 +1,71 @@
+import { useApiClient } from '~/composables/useApi'
+import { useCurrentUser, type AuthUser } from '~/composables/useCurrentUser'
+import { ApiError } from '~/utils/api'
+import { isTokenPair, tokenStore } from '~/utils/tokens'
+
+export type AuthStatus = 'idle' | 'loading' | 'ready'
+
+// A composable over `useState` instead of a Pinia store, so the app needs no extra dependency.
+// Call it from setup; the returned functions keep working after `await`.
+export function useAuthStore() {
+  const nuxtApp = useNuxtApp()
+  const api = useApiClient()
+  const user = useCurrentUser()
+  const status = useState<AuthStatus>('auth:status', () => 'idle')
+  const isAuthenticated = computed(() => user.value !== null)
+
+  async function refreshUser(): Promise<void> {
+    if (tokenStore.readAccess() === null && tokenStore.readRefresh() === null) {
+      user.value = null
+      status.value = 'ready'
+      return
+    }
+    status.value = 'loading'
+    try {
+      user.value = await api.request<AuthUser>('/auth/me', { authRedirect: false })
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) throw error
+      user.value = null
+    } finally {
+      status.value = 'ready'
+    }
+  }
+
+  async function signIn(): Promise<void> {
+    const { url } = await api.request<{ url: string }>('/auth/google/login', { auth: false })
+    await nuxtApp.runWithContext(() => navigateTo(url, { external: true }))
+  }
+
+  async function completeLogin(code: string): Promise<void> {
+    const pair = await api.request<unknown>('/auth/google/callback', {
+      method: 'POST',
+      body: { code },
+      auth: false,
+    })
+    if (!isTokenPair(pair)) throw new ApiError(502, 'INVALID_TOKEN_RESPONSE', 'Malformed token pair')
+    tokenStore.write(pair)
+    await refreshUser()
+  }
+
+  async function logout(): Promise<void> {
+    try {
+      await api.request<void>('/auth/logout', { method: 'POST', authRedirect: false })
+    } catch (error) {
+      // Signing out must also work offline; the server-side tokens then simply expire.
+      console.warn('[auth] server-side logout failed, signing out locally', error)
+    }
+    tokenStore.clear()
+    user.value = null
+    await nuxtApp.runWithContext(() => navigateTo(nuxtApp.$localePath('/login')))
+  }
+
+  return {
+    user: readonly(user),
+    status: readonly(status),
+    isAuthenticated,
+    signIn,
+    logout,
+    refreshUser,
+    completeLogin,
+  }
+}

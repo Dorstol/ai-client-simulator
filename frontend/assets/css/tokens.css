@@ -1,0 +1,79 @@
+/* Design tokens. See DESIGN.md for the reasoning behind each value. */
+:root {
+  color-scheme: light dark;
+
+  --paper: light-dark(#eef1f8, #0c1130);
+  --sheet: light-dark(#ffffff, #141b42);
+  --ink: light-dark(#19214d, #e8ebfb);
+  --ink-soft: light-dark(#596189, #9ba3c9);
+  --rule: light-dark(#ced4e6, #283166);
+  --carbon: light-dark(#2b3ddb, #8e9cff);
+  --carbon-press: light-dark(#1f2eb8, #aab5ff);
+  --carbon-wash: light-dark(rgb(43 61 219 / 0.08), rgb(142 156 255 / 0.14));
+  --on-carbon: light-dark(#ffffff, #0c1130);
+  --sim: light-dark(#c4166e, #ff6fb0);
+  --sim-wash: light-dark(rgb(196 22 110 / 0.06), rgb(255 111 176 / 0.1));
+  --easy: light-dark(#1e9e5a, #44cf85);
+  --medium: light-dark(#edb200, #f5c842);
+  --hard: light-dark(#d63a2f, #ff6b5e);
+  --live: light-dark(#0e9fb3, #3dd5e8);
+
+  --font-display: 'Fira Sans Extra Condensed', 'Arial Narrow', sans-serif;
+  --font-body: 'Golos Text', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --fs-12: 0.75rem;
+  --fs-14: 0.875rem;
+  --fs-16: 1rem;
+  --fs-18: 1.125rem;
+  --fs-21: 1.3125rem;
+  --fs-24: 1.5rem;
+  --fs-36: 2.25rem;
+  --fs-48: 3rem;
+  --fs-60: 3.75rem;
+  --fs-72: 4.5rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+
+  --radius-sheet: 2px;
+  --radius-chip: 4px;
+  --radius-control: 6px;
+
+  --content-max: 72rem;
+  --gutter: 16px;
+
+  --sim-dash: 1.5px dashed var(--sim);
+
+  /* Feed, hybrid layout (Task 15) */
+  --stripe-width: 6px;
+  --row-min-height: 76px;
+  --feed-columns: var(--stripe-width) minmax(0, 1fr) 9.5rem 15rem;
+  --card-min: 18rem;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-print: 720ms;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --gutter: 32px;
+  }
+}

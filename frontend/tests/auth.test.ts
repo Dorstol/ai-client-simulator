@@ -1,0 +1,176 @@
+// @vitest-environment nuxt
+import { mockNuxtImport, registerEndpoint } from '@nuxt/test-utils/runtime'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAuthStore } from '~/stores/auth'
+
+mockNuxtImport('navigateTo', (original) => vi.fn(original))
+
+const USER = {
+  id: '6f1c2b8e-1d8a-4c55-9a43-2f6b1b0e9c11',
+  email: 'dev@example.com',
+  name: 'Junior Dev',
+  picture: null,
+  locale: 'en',
+}
+
+const calls = { me: 0, logout: 0, exchange: [] as string[] }
+let logoutStatus = 204
+
+const json = (status: number, body: unknown): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+registerEndpoint('/api/v1/auth/me', {
+  method: 'GET',
+  handler: (event) => {
+    calls.me += 1
+    if (event.headers.get('authorization') !== 'Bearer access-1') {
+      return json(401, { detail: { code: 'TOKEN_INVALID', message: 'Access token is invalid' } })
+    }
+    return json(200, USER)
+  },
+})
+
+registerEndpoint('/api/v1/auth/google/login', {
+  method: 'GET',
+  handler: () => json(200, { url: 'https://accounts.google.com/o/oauth2/auth?client_id=x' }),
+})
+
+registerEndpoint('/api/v1/auth/google/callback', {
+  method: 'POST',
+  handler: async (event) => {
+    const body = (await event.web?.request?.json()) as { code?: string } | undefined
+    calls.exchange.push(body?.code ?? '')
+    if (body?.code !== 'google-code') {
+      return json(400, { detail: { code: 'GOOGLE_AUTH_FAILED', message: 'Rejected' } })
+    }
+    return json(200, { access_token: 'access-1', refresh_token: 'refresh-1', token_type: 'bearer' })
+  },
+})
+
+registerEndpoint('/api/v1/auth/logout', {
+  method: 'POST',
+  handler: (event) => {
+    calls.logout += 1
+    if (logoutStatus !== 204) return json(logoutStatus, { detail: 'down' })
+    if (event.headers.get('authorization') !== 'Bearer access-1') {
+      return json(401, { detail: { code: 'TOKEN_INVALID', message: 'Access token is invalid' } })
+    }
+    return new Response(null, { status: 204 })
+  },
+})
+
+function storeTokens(access: string, refresh: string): void {
+  localStorage.setItem('access_token', access)
+  localStorage.setItem('refresh_token', refresh)
+}
+
+beforeEach(async () => {
+  Object.assign(calls, { me: 0, logout: 0, exchange: [] })
+  logoutStatus = 204
+  localStorage.clear()
+  useState('auth:user').value = null
+  vi.mocked(navigateTo).mockClear()
+  await navigateTo('/en')
+  vi.mocked(navigateTo).mockClear()
+})
+
+afterEach(() => {
+  localStorage.clear()
+})
+
+describe('useAuthStore', () => {
+  it('starts signed out', () => {
+    const auth = useAuthStore()
+
+    expect(auth.user.value).toBeNull()
+    expect(auth.isAuthenticated.value).toBe(false)
+  })
+
+  it('loads the current user with refreshUser', async () => {
+    storeTokens('access-1', 'refresh-1')
+    const auth = useAuthStore()
+
+    await auth.refreshUser()
+
+    expect(auth.user.value).toEqual(USER)
+    expect(auth.isAuthenticated.value).toBe(true)
+  })
+
+  it('skips the request in refreshUser when no tokens are stored', async () => {
+    const auth = useAuthStore()
+
+    await auth.refreshUser()
+
+    expect(calls.me).toBe(0)
+    expect(auth.isAuthenticated.value).toBe(false)
+  })
+
+  it('shares the user between store instances', async () => {
+    storeTokens('access-1', 'refresh-1')
+
+    await useAuthStore().refreshUser()
+
+    expect(useAuthStore().user.value?.email).toBe(USER.email)
+  })
+
+  it('exchanges the Google code, stores both tokens and loads the user', async () => {
+    const auth = useAuthStore()
+
+    await auth.completeLogin('google-code')
+
+    expect(calls.exchange).toEqual(['google-code'])
+    expect(localStorage.getItem('access_token')).toBe('access-1')
+    expect(localStorage.getItem('refresh_token')).toBe('refresh-1')
+    expect(auth.user.value?.id).toBe(USER.id)
+  })
+
+  it('rejects a code that Google did not accept and stores nothing', async () => {
+    const auth = useAuthStore()
+
+    await expect(auth.completeLogin('stale-code')).rejects.toMatchObject({
+      code: 'GOOGLE_AUTH_FAILED',
+    })
+
+    expect(localStorage.getItem('access_token')).toBeNull()
+    expect(auth.isAuthenticated.value).toBe(false)
+  })
+
+  it('sends the browser to the Google consent screen on signIn', async () => {
+    vi.mocked(navigateTo).mockImplementationOnce(() => Promise.resolve())
+
+    await useAuthStore().signIn()
+
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith(
+      'https://accounts.google.com/o/oauth2/auth?client_id=x',
+      { external: true },
+    )
+  })
+
+  it('revokes the session on logout, clears local state and opens the login page', async () => {
+    storeTokens('access-1', 'refresh-1')
+    const auth = useAuthStore()
+    await auth.refreshUser()
+
+    await auth.logout()
+
+    expect(calls.logout).toBe(1)
+    expect(localStorage.getItem('access_token')).toBeNull()
+    expect(localStorage.getItem('refresh_token')).toBeNull()
+    expect(auth.user.value).toBeNull()
+    expect(useRouter().currentRoute.value.path).toBe('/en/login')
+  })
+
+  it('signs out locally even when the backend cannot revoke the session', async () => {
+    storeTokens('access-1', 'refresh-1')
+    logoutStatus = 503
+    const auth = useAuthStore()
+    await auth.refreshUser()
+
+    await auth.logout()
+
+    expect(calls.logout).toBe(1)
+    expect(localStorage.getItem('refresh_token')).toBeNull()
+    expect(auth.isAuthenticated.value).toBe(false)
+    expect(useRouter().currentRoute.value.path).toBe('/en/login')
+  })
+})
