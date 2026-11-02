@@ -12,6 +12,7 @@ from src.modules.chat import models as chat_models  # noqa: F401  # pyright: ign
 from src.modules.library import models as library_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.notifications import models as notifications_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.orders import models as orders_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from src.modules.portfolio import models as portfolio_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.profiles import models as profiles_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.review import models as review_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.users import models as users_models  # noqa: F401  # pyright: ignore[reportUnusedImport]

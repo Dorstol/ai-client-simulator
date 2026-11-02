@@ -27,8 +27,12 @@ async def get_auth_service(
     )
 
 
-async def get_user_service(session: AsyncSession = Depends(get_session)) -> UserService:
+def build_user_service(session: AsyncSession) -> UserService:
     return UserService(session, UserRepository(session))
+
+
+async def get_user_service(session: AsyncSession = Depends(get_session)) -> UserService:
+    return build_user_service(session)
 
 
 async def get_current_user(

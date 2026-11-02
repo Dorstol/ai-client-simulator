@@ -99,6 +99,9 @@ class ReviewService:
             raise ReviewNotFound()
         return review
 
+    async def get_by_order(self, order_id: uuid.UUID) -> Review | None:
+        return await self.repository.get_by_order(order_id)
+
     async def review(self, order_id: uuid.UUID, *, now: datetime) -> Review:
         """Review a delivered order; idempotent, so a re-run returns the stored review."""
         existing = await self.repository.get_by_order(order_id)
