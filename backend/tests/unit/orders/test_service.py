@@ -66,8 +66,13 @@ async def test_apply_beyond_parallel_limit_raises(
 
 
 async def test_delivered_orders_do_not_count_toward_parallel_limit(
-    order_service: OrderService, user_id: uuid.UUID, make_library_order: MakeLibraryOrder
+    order_service: OrderService,
+    user_id: uuid.UUID,
+    make_library_order: MakeLibraryOrder,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The fourth application of the month would otherwise hit the free-plan quota.
+    monkeypatch.setattr(settings, "plan_limits", {"free": 10, "pro": 20})
     first = await order_service.apply(user_id, (await make_library_order("s0")).id, now=NOW)
     for i in range(1, settings.max_parallel_orders):
         await order_service.apply(user_id, (await make_library_order(f"s{i}")).id, now=NOW)

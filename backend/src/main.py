@@ -6,6 +6,7 @@ from beartype import beartype
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from src.core.config import settings
 from src.core.exceptions import AppException
 from src.modules.chat.router import router as chat_router
 from src.modules.delivery.router import router as delivery_router
@@ -14,6 +15,8 @@ from src.modules.orders.router import router as orders_router
 from src.modules.portfolio.router import router as portfolio_router
 from src.modules.profiles.router import router as profiles_router
 from src.modules.review.router import router as review_router
+from src.modules.subscriptions.router import dev_billing_router
+from src.modules.subscriptions.router import router as subscriptions_router
 from src.modules.users.router import router as users_router
 
 
@@ -112,18 +115,30 @@ def render_llms_txt(application: FastAPI) -> str:
     return "\n".join(lines)
 
 
-app = FastAPI(title="Freelance Simulator")
-register_exception_handlers(app)
-app.include_router(users_router, prefix="/api/v1")
-app.include_router(profiles_router, prefix="/api/v1")
-app.include_router(orders_router, prefix="/api/v1")
-app.include_router(feed_router, prefix="/api/v1")
-app.include_router(chat_router, prefix="/api/v1")
-app.include_router(delivery_router, prefix="/api/v1")
-app.include_router(review_router, prefix="/api/v1")
-app.include_router(portfolio_router, prefix="/api/v1")
+@beartype
+def create_app(env: str) -> FastAPI:
+    application = FastAPI(title="Freelance Simulator")
+    register_exception_handlers(application)
+    for router in (
+        users_router,
+        profiles_router,
+        orders_router,
+        feed_router,
+        chat_router,
+        delivery_router,
+        review_router,
+        portfolio_router,
+        subscriptions_router,
+    ):
+        application.include_router(router, prefix="/api/v1")
+    if env == "dev":
+        application.include_router(dev_billing_router, prefix="/api/v1")
+
+    @application.get("/llms.txt", response_class=PlainTextResponse, include_in_schema=False)
+    async def llms_txt() -> PlainTextResponse:
+        return PlainTextResponse(render_llms_txt(application), media_type="text/markdown")
+
+    return application
 
 
-@app.get("/llms.txt", response_class=PlainTextResponse, include_in_schema=False)
-async def llms_txt() -> PlainTextResponse:
-    return PlainTextResponse(render_llms_txt(app), media_type="text/markdown")
+app = create_app(settings.env)

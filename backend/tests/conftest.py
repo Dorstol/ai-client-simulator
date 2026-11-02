@@ -15,6 +15,7 @@ from src.modules.orders import models as orders_models  # noqa: F401  # pyright:
 from src.modules.portfolio import models as portfolio_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.profiles import models as profiles_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.review import models as review_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from src.modules.subscriptions import models as subscriptions_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from src.modules.users import models as users_models  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
 

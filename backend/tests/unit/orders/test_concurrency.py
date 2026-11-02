@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import AsyncIterator
+from datetime import datetime
 
 import pytest
 from sqlalchemy import String, cast, delete, insert, select
@@ -21,6 +22,9 @@ from src.modules.orders.service import OrderService
 from src.modules.profiles.models import Grade, Profile, Specialty
 from src.modules.profiles.repository import ProfileRepository
 from src.modules.profiles.service import ProfileService
+from src.modules.subscriptions.exceptions import QuotaExceeded
+from src.modules.subscriptions.repository import SubscriptionRepository
+from src.modules.subscriptions.service import QuotaService
 from src.modules.users.models import User
 from src.modules.users.repository import UserRepository
 
@@ -34,6 +38,7 @@ def _service(session: AsyncSession) -> OrderService:
         LibraryService(session, LibraryRepository(session)),
         ProfileService(session, ProfileRepository(session)),
         JobService(session, JobRepository(session)),
+        QuotaService(session, SubscriptionRepository(session)),
     )
 
 
@@ -125,3 +130,43 @@ async def test_simultaneous_applies_at_cap_minus_one_allow_exactly_one(
     assert sorted(r is None for r in results) == [False, True]
     async with maker() as session:
         assert len(await OrderRepository(session).list_for_user(user_id)) == cap
+
+
+async def test_simultaneous_applies_at_quota_minus_one_allow_exactly_one(
+    committed_world: tuple[async_sessionmaker[AsyncSession], uuid.UUID, list[uuid.UUID]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    maker, user_id, library_ids = committed_world
+    free_limit = settings.plan_limits["free"]
+    monkeypatch.setattr(settings, "max_parallel_orders", 50)
+    async with maker() as session:
+        for library_id in library_ids[: free_limit - 1]:
+            await _service(session).apply(user_id, library_id, now=NOW)
+
+    original_count = OrderRepository.count_created_between
+
+    async def slow_count(
+        self: OrderRepository, user_id: uuid.UUID, start: datetime, end: datetime
+    ) -> int:
+        # holds the stale count while the other apply runs, so unlocked code reliably races
+        count = await original_count(self, user_id, start, end)
+        await asyncio.sleep(0.2)
+        return count
+
+    monkeypatch.setattr(OrderRepository, "count_created_between", slow_count)
+
+    async def attempt(library_id: uuid.UUID) -> BaseException | None:
+        async with maker() as session:
+            try:
+                await _service(session).apply(user_id, library_id, now=NOW)
+            except QuotaExceeded as exc:
+                return exc
+        return None
+
+    results = await asyncio.gather(
+        *(attempt(library_ids[free_limit - 1]), attempt(library_ids[free_limit]))
+    )
+
+    assert sorted(r is None for r in results) == [False, True]
+    async with maker() as session:
+        assert len(await OrderRepository(session).list_for_user(user_id)) == free_limit

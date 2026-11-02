@@ -26,6 +26,8 @@ from src.modules.profiles.models import Grade, Specialty
 from src.modules.profiles.repository import ProfileRepository
 from src.modules.profiles.schemas import ProfileUpdate
 from src.modules.profiles.service import ProfileService
+from src.modules.subscriptions.repository import SubscriptionRepository
+from src.modules.subscriptions.service import QuotaService
 from src.modules.users.repository import UserRepository
 
 NOW = datetime(2026, 10, 26, 12, 0, tzinfo=UTC)
@@ -158,7 +160,12 @@ def order_service(
     job_service: JobService,
 ) -> OrderService:
     return OrderService(
-        db_session, OrderRepository(db_session), library_service, profile_service, job_service
+        db_session,
+        OrderRepository(db_session),
+        library_service,
+        profile_service,
+        job_service,
+        QuotaService(db_session, SubscriptionRepository(db_session)),
     )
 
 

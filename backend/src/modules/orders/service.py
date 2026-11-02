@@ -26,6 +26,7 @@ from src.modules.orders.exceptions import (
 from src.modules.orders.models import ALLOWED_TRANSITIONS, FailReason, Order, OrderStatus
 from src.modules.orders.repository import OrderRepository
 from src.modules.profiles.service import ProfileService
+from src.modules.subscriptions.service import QuotaService
 
 UNIQUE_CONSTRAINT = "uq_orders_user_id"
 CLIENT_PATIENCE_JOB = "client_patience"
@@ -51,6 +52,7 @@ class OrderService:
         library_service: LibraryService,
         profile_service: ProfileService,
         job_service: JobService,
+        quota_service: QuotaService,
         renderer: BriefRenderer | None = None,
     ) -> None:
         self.session = session
@@ -58,6 +60,7 @@ class OrderService:
         self.library_service = library_service
         self.profile_service = profile_service
         self.job_service = job_service
+        self.quota_service = quota_service
         self.renderer = renderer or BriefRenderer()
 
     async def apply(
@@ -73,6 +76,9 @@ class OrderService:
         await self.repository.acquire_user_lock(user_id)
         if await self.repository.count_active(user_id) >= limit:
             raise ParallelOrderLimitReached(limit)
+        await self.quota_service.check_can_apply(
+            user_id, now=now, count_applications=self.count_applications
+        )
         try:
             # The savepoint keeps the caller's transaction usable after a unique violation.
             async with self.session.begin_nested():

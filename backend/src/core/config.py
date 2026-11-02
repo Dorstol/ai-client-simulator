@@ -13,6 +13,8 @@ def parse_networks(value: str) -> list[IPv4Network | IPv6Network]:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    env: str = "prod"
+
     postgres_host: str = "localhost"
     postgres_port: int = 5433
     postgres_user: str = "freelance"
@@ -46,6 +48,8 @@ class Settings(BaseSettings):
     job_processor_poll_interval: float = 0.1
     max_concurrent_jobs: int = 10
     max_parallel_orders: int = 3
+    # Orders a user may apply to per calendar month (UTC), by effective plan.
+    plan_limits: dict[str, int] = {"free": 3, "pro": 20}
     client_patience_hours: int = 24
     late_grace_hours: int = 48
     job_retry_intervals: str = "10,30,60,120,240,240,240,240,240,240"
@@ -60,6 +64,14 @@ class Settings(BaseSettings):
     # Chromium's own sandbox. Containers without user namespaces cannot start it: set false
     # there and rely on the container boundary instead.
     checker_chromium_sandbox: bool = True
+
+    @field_validator("plan_limits")
+    @classmethod
+    def _plan_limits_cover_all_plans(cls, value: dict[str, int]) -> dict[str, int]:
+        missing = {"free", "pro"} - value.keys()
+        if missing:
+            raise ValueError(f"PLAN_LIMITS is missing plans: {sorted(missing)}")
+        return value
 
     @field_validator("checker_deny_ips")
     @classmethod

@@ -15,6 +15,7 @@ from src.modules.library.service import LibraryService
 from src.modules.orders.dependencies import get_order_service
 from src.modules.orders.service import OrderService
 from src.modules.profiles.dependencies import get_profile_service
+from src.modules.subscriptions.dependencies import get_quota_service
 
 
 async def get_chat_service(
@@ -42,6 +43,7 @@ async def build_chat_service(
         library_service=library_service,
         profile_service=await get_profile_service(session),
         job_service=job_service,
+        quota_service=await get_quota_service(session),
     )
     return ChatService(
         session,
