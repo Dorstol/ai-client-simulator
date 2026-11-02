@@ -12,7 +12,10 @@
     "signIn": "Iniciar sesión",
     "signOut": "Cerrar sesión",
     "language": "Idioma de la interfaz",
-    "account": "Sesión iniciada como {name}"
+    "account": "Sesión iniciada como {name}",
+    "main": "Principal",
+    "feed": "Pedidos",
+    "profile": "Perfil"
   },
   "sim": {
     "label": "simulado",
@@ -60,10 +63,151 @@
   "home": {
     "metaTitle": "Pedidos",
     "greeting": "Hola, {name}",
-    "lead": "Aquí aparecerán los pedidos que encajan con tu stack y tu nivel. El feed llega en la próxima versión.",
+    "lead": "Los pedidos que encajan con tu stack y tu nivel te esperan en el feed.",
     "guestTitle": "Practica un pedido freelance completo, de principio a fin",
     "guestLead": "Inicia sesión para recibir pedidos, hablar con clientes y armar un portafolio con reseñas.",
     "guestCta": "Iniciar sesión",
-    "loading": "Cargando tu sesión…"
+    "loading": "Cargando tu sesión…",
+    "feedCta": "Abrir el feed de pedidos"
+  },
+  "feed": {
+    "metaTitle": "Pedidos",
+    "title": "Pedidos para ti",
+    "lead": "Elegidos según tu stack y tu nivel. Cada pedido aquí es tu propia copia, así que nadie te lo puede quitar.",
+    "count": "{count} pedido | {count} pedidos",
+    "countMore": "{count}+ pedidos",
+    "loading": "Cargando pedidos…",
+    "loadMore": "Mostrar más pedidos",
+    "loadingMore": "Cargando…",
+    "view": {
+      "label": "Vista",
+      "list": "Lista",
+      "cards": "Tarjetas"
+    },
+    "columns": {
+      "order": "Pedido",
+      "terms": "Presupuesto y plazo",
+      "market": "Competencia"
+    },
+    "difficulty": {
+      "easy": "Fácil",
+      "medium": "Media",
+      "unknown": "Sin clasificar"
+    },
+    "row": {
+      "stacks": "Stack",
+      "budget": "Presupuesto",
+      "budgetRange": "{min}–{max}",
+      "deadline": "Plazo",
+      "deadlineDays": "{count} día | {count} días",
+      "market": "Competencia, simulada",
+      "responses": "{count} propuesta | {count} propuestas",
+      "lowestBid": "Oferta más baja {amount}",
+      "online": "Cliente en línea",
+      "viewing": "{count} mirando ahora",
+      "waitsToday": "El cliente espera respuesta hasta las {time}",
+      "waitsDay": "El cliente espera respuesta hasta {day}, a las {time}",
+      "posted": "Publicado {time}"
+    },
+    "filters": {
+      "label": "Filtrar pedidos",
+      "stack": "Stack",
+      "stackEmpty": "Las tecnologías aparecen aquí cuando cargan los pedidos.",
+      "budget": "Presupuesto",
+      "budgetFrom": "Desde",
+      "budgetTo": "Hasta",
+      "budgetInvalid": "El presupuesto mínimo supera al máximo. Bájalo o sube el máximo.",
+      "deadline": "Plazo",
+      "deadlineAny": "Cualquiera",
+      "deadlineUpTo": "Hasta {count} día | Hasta {count} días",
+      "difficulty": "Dificultad",
+      "difficultyAny": "Cualquiera",
+      "reset": "Borrar filtros"
+    },
+    "error": {
+      "title": "El feed no cargó",
+      "body": "No se pudo conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.",
+      "retry": "Reintentar"
+    },
+    "empty": {
+      "noProfileTitle": "Completa tu perfil para recibir pedidos",
+      "noProfileBody": "El feed elige pedidos según tu stack y tu nivel. Completarlo lleva un minuto.",
+      "noProfileCta": "Completar perfil",
+      "filteredTitle": "Ningún pedido coincide con estos filtros",
+      "filteredBody": "Amplía el presupuesto o el plazo, o borra los filtros para ver todos los pedidos de tu perfil.",
+      "filteredCta": "Borrar filtros",
+      "exhaustedTitle": "Por ahora no hay pedidos nuevos para tu perfil",
+      "exhaustedBody": "Ya viste todos los pedidos que encajan con tu stack y tu nivel. Añade tecnologías a tu perfil para ampliar el feed.",
+      "exhaustedCta": "Editar perfil"
+    },
+    "detail": {
+      "close": "Cerrar",
+      "terms": "Condiciones",
+      "budget": "Presupuesto",
+      "deadline": "Plazo",
+      "clockNote": "El reloj real empieza cuando acuerdas las condiciones con el cliente en el chat.",
+      "briefNote": "El brief completo del cliente se abre en la sala del pedido después de enviar tu propuesta.",
+      "market": "Competencia"
+    },
+    "apply": {
+      "cta": "Enviar propuesta",
+      "pending": "Enviando propuesta…",
+      "errors": {
+        "profileRequired": "Completa tu perfil antes de enviar propuestas.",
+        "profileLink": "Completar perfil",
+        "quotaExceeded": "Usaste todas las propuestas de tu plan este mes.",
+        "quotaExceededLimit": "Llegaste al límite mensual de propuestas: {used} de {limit} usadas.",
+        "alreadyTaken": "Ya enviaste una propuesta a este pedido.",
+        "parallelLimit": "Llegaste al límite de pedidos en curso a la vez. Termina uno y vuelve a intentarlo.",
+        "unavailable": "Este pedido ya no está disponible. Elige otro del feed.",
+        "network": "No se pudo conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.",
+        "unknown": "La propuesta no se envió. Vuelve a intentarlo en un momento."
+      }
+    }
+  },
+  "profile": {
+    "metaTitle": "Perfil",
+    "title": "Tu perfil",
+    "lead": "El feed elige pedidos según tu stack y tu nivel. Puedes cambiarlos cuando quieras.",
+    "loading": "Cargando tu perfil…",
+    "loadError": "No se pudo cargar tu perfil. Revisa tu conexión y vuelve a intentarlo.",
+    "retry": "Reintentar",
+    "specialty": {
+      "legend": "Especialidad",
+      "hint": "Más especialidades llegarán después.",
+      "web_developer": "Desarrollador web"
+    },
+    "grade": {
+      "legend": "Nivel",
+      "required": "Elige tu nivel.",
+      "junior": "Junior",
+      "juniorHint": "Pedidos fáciles",
+      "junior_plus": "Junior+",
+      "junior_plusHint": "Pedidos fáciles y medios"
+    },
+    "stacks": {
+      "label": "Stack",
+      "hint": "Las tecnologías con las que trabajas. Pulsa Enter después de cada una.",
+      "placeholder": "Añade una tecnología",
+      "add": "Añadir",
+      "chosen": "Tu stack",
+      "remove": "Quitar {stack}",
+      "suggestions": "Opciones comunes",
+      "suggest": "Añadir {stack}",
+      "required": "Añade al menos una tecnología."
+    },
+    "bio": {
+      "label": "Sobre ti",
+      "hint": "Opcional. Unas líneas sobre lo que construyes."
+    },
+    "email": {
+      "label": "Avísame por correo de los mensajes del cliente y de los plazos que se acercan"
+    },
+    "save": "Guardar perfil",
+    "saving": "Guardando…",
+    "saved": "Perfil guardado.",
+    "toFeed": "Abrir el feed de pedidos",
+    "invalid": "Revisa los campos marcados y guarda de nuevo.",
+    "saveError": "No se pudo guardar el perfil. Revisa tu conexión y vuelve a intentarlo."
   }
 }

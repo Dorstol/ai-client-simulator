@@ -91,6 +91,10 @@ List view (default): a dense ledger of rows separated by 1 px hairlines.
 - `SimTag`: the "simulated" tag (dashed magenta, sentence case). Use it once per simulated group, and `.sim-value` for each value inside the group.
 - `LocaleSwitcher`: `ru en es pt` as a segmented control, with each language's endonym as its accessible name.
 - `OrderSlip`: the login hero.
+- `feed/FeedRow`: one order in the feed, `variant="row"` for the ledger or `"card"` for the grid. The difficulty stripe falls back to a neutral `--rule` color for an unknown difficulty. Its competition group is a `role="group"` labelled as simulated.
+- `feed/FeedFilters`: stack chips, a budget range in whole currency units, a deadline select and a difficulty segmented control. Filters live in the page URL (`stacks`, `budget_from`, `budget_to`, `deadline`, `difficulty`).
+- `feed/EmptyFeed`: the empty states (no profile, filters too narrow, nothing left for the profile). Each one has a call to action.
+- `feed/OrderDetail`: the order panel, a native modal `<dialog>` that slides in from the right and becomes a full-screen sheet on phones. The simulated market sits in the same dashed box as on the login slip.
 
 ## Copy
 

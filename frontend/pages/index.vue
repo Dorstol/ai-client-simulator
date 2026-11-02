@@ -14,6 +14,9 @@ useHead(() => ({ title: t('home.metaTitle') }))
       <template v-else-if="user">
         <h1 class="home__title">{{ t('home.greeting', { name: user.name }) }}</h1>
         <p class="home__lead">{{ t('home.lead') }}</p>
+        <NuxtLinkLocale to="/feed" class="button button--primary">
+          {{ t('home.feedCta') }}
+        </NuxtLinkLocale>
       </template>
       <template v-else>
         <h1 class="home__title">{{ t('home.guestTitle') }}</h1>

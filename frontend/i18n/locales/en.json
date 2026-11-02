@@ -12,7 +12,10 @@
     "signIn": "Sign in",
     "signOut": "Sign out",
     "language": "Interface language",
-    "account": "Signed in as {name}"
+    "account": "Signed in as {name}",
+    "main": "Main",
+    "feed": "Orders",
+    "profile": "Profile"
   },
   "sim": {
     "label": "simulated",
@@ -60,10 +63,151 @@
   "home": {
     "metaTitle": "Orders",
     "greeting": "Hello, {name}",
-    "lead": "Orders matched to your stack and grade will appear here. The feed opens in the next release.",
+    "lead": "Orders matched to your stack and grade are waiting in the feed.",
     "guestTitle": "Practice the whole freelance order, start to finish",
     "guestLead": "Sign in to get orders, talk to clients and build a portfolio of reviewed cases.",
     "guestCta": "Sign in",
-    "loading": "Loading your session…"
+    "loading": "Loading your session…",
+    "feedCta": "Open the order feed"
+  },
+  "feed": {
+    "metaTitle": "Orders",
+    "title": "Orders for you",
+    "lead": "Picked by your stack and grade. Every order here is your own copy, so nobody can take it from you.",
+    "count": "{count} order | {count} orders",
+    "countMore": "{count}+ orders",
+    "loading": "Loading orders…",
+    "loadMore": "Show more orders",
+    "loadingMore": "Loading more…",
+    "view": {
+      "label": "Layout",
+      "list": "List",
+      "cards": "Cards"
+    },
+    "columns": {
+      "order": "Order",
+      "terms": "Budget and deadline",
+      "market": "Competition"
+    },
+    "difficulty": {
+      "easy": "Easy",
+      "medium": "Medium",
+      "unknown": "Unrated"
+    },
+    "row": {
+      "stacks": "Stack",
+      "budget": "Budget",
+      "budgetRange": "{min}–{max}",
+      "deadline": "Deadline",
+      "deadlineDays": "{count} day | {count} days",
+      "market": "Competition, simulated",
+      "responses": "{count} response | {count} responses",
+      "lowestBid": "Lowest bid {amount}",
+      "online": "Client online",
+      "viewing": "{count} viewing now",
+      "waitsToday": "Client waits for an answer until {time}",
+      "waitsDay": "Client waits for an answer until {day}, {time}",
+      "posted": "Posted {time}"
+    },
+    "filters": {
+      "label": "Filter orders",
+      "stack": "Stack",
+      "stackEmpty": "Technologies appear here once orders load.",
+      "budget": "Budget",
+      "budgetFrom": "From",
+      "budgetTo": "To",
+      "budgetInvalid": "The lower budget is above the upper one. Lower it or raise the upper one.",
+      "deadline": "Deadline",
+      "deadlineAny": "Any",
+      "deadlineUpTo": "Up to {count} day | Up to {count} days",
+      "difficulty": "Difficulty",
+      "difficultyAny": "Any",
+      "reset": "Clear filters"
+    },
+    "error": {
+      "title": "The feed didn't load",
+      "body": "Couldn't reach the server. Check your connection and try again.",
+      "retry": "Try again"
+    },
+    "empty": {
+      "noProfileTitle": "Set up your profile to get orders",
+      "noProfileBody": "The feed picks orders by your stack and grade. Setting them takes a minute.",
+      "noProfileCta": "Set up profile",
+      "filteredTitle": "No orders match these filters",
+      "filteredBody": "Widen the budget or deadline, or clear the filters to see every order for your profile.",
+      "filteredCta": "Clear filters",
+      "exhaustedTitle": "No new orders for your profile right now",
+      "exhaustedBody": "You've seen every order that fits your stack and grade. Add technologies to your profile to widen the feed.",
+      "exhaustedCta": "Edit profile"
+    },
+    "detail": {
+      "close": "Close",
+      "terms": "Terms",
+      "budget": "Budget",
+      "deadline": "Deadline",
+      "clockNote": "The real clock starts once you and the client agree on terms in the chat.",
+      "briefNote": "The client's full brief opens in the order room after you apply.",
+      "market": "Competition"
+    },
+    "apply": {
+      "cta": "Apply",
+      "pending": "Applying…",
+      "errors": {
+        "profileRequired": "Set up your profile before applying.",
+        "profileLink": "Set up profile",
+        "quotaExceeded": "You've used every application on your plan this month.",
+        "quotaExceededLimit": "Monthly application limit reached: {used} of {limit} used.",
+        "alreadyTaken": "You've already applied to this order.",
+        "parallelLimit": "You're at the limit of orders in progress at once. Finish one, then apply.",
+        "unavailable": "This order is no longer available. Pick another one from the feed.",
+        "network": "Couldn't reach the server. Check your connection and try again.",
+        "unknown": "The application didn't go through. Try again in a moment."
+      }
+    }
+  },
+  "profile": {
+    "metaTitle": "Profile",
+    "title": "Your profile",
+    "lead": "The feed picks orders by your stack and grade. Change them any time.",
+    "loading": "Loading your profile…",
+    "loadError": "Couldn't load your profile. Check your connection and try again.",
+    "retry": "Try again",
+    "specialty": {
+      "legend": "Specialty",
+      "hint": "More specialties come later.",
+      "web_developer": "Web developer"
+    },
+    "grade": {
+      "legend": "Grade",
+      "required": "Choose your grade.",
+      "junior": "Junior",
+      "juniorHint": "Easy orders",
+      "junior_plus": "Junior+",
+      "junior_plusHint": "Easy and medium orders"
+    },
+    "stacks": {
+      "label": "Stack",
+      "hint": "Technologies you work with. Press Enter after each one.",
+      "placeholder": "Add a technology",
+      "add": "Add",
+      "chosen": "Your stack",
+      "remove": "Remove {stack}",
+      "suggestions": "Common choices",
+      "suggest": "Add {stack}",
+      "required": "Add at least one technology."
+    },
+    "bio": {
+      "label": "About you",
+      "hint": "Optional. A few lines about what you build."
+    },
+    "email": {
+      "label": "Email me about client messages and approaching deadlines"
+    },
+    "save": "Save profile",
+    "saving": "Saving…",
+    "saved": "Profile saved.",
+    "toFeed": "Open the order feed",
+    "invalid": "Check the highlighted fields and save again.",
+    "saveError": "Couldn't save the profile. Check your connection and try again."
   }
 }

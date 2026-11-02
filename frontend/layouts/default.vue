@@ -27,6 +27,14 @@ useSeoMeta({ description: () => t('app.metaDescription') })
     <header class="topbar">
       <div class="topbar__inner">
         <BrandMark />
+        <ClientOnly>
+          <nav v-if="isAuthenticated" class="mainnav" :aria-label="t('nav.main')">
+            <NuxtLinkLocale to="/feed" class="mainnav__link">{{ t('nav.feed') }}</NuxtLinkLocale>
+            <NuxtLinkLocale to="/profile" class="mainnav__link">
+              {{ t('nav.profile') }}
+            </NuxtLinkLocale>
+          </nav>
+        </ClientOnly>
         <div class="topbar__end">
           <ClientOnly>
             <div v-if="isAuthenticated && user" class="session">
@@ -121,6 +129,42 @@ useSeoMeta({ description: () => t('app.metaDescription') })
   display: flex;
   align-items: center;
   gap: var(--space-4);
+  margin-left: auto;
+}
+
+.mainnav {
+  display: flex;
+  align-self: stretch;
+  gap: var(--space-1);
+}
+
+.mainnav__link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--space-3);
+  color: var(--ink-soft);
+  font-size: var(--fs-16);
+  font-weight: 600;
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.mainnav__link:hover {
+  color: var(--ink);
+}
+
+.mainnav__link[aria-current='page'] {
+  color: var(--carbon);
+}
+
+/* The ink bar sits on the header's bottom rule, like the locale switcher's. */
+.mainnav__link[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  inset: auto var(--space-3) calc(-1 * var(--space-3) - 1px);
+  height: 3px;
+  background: var(--carbon);
 }
 
 .session {
@@ -205,6 +249,12 @@ useSeoMeta({ description: () => t('app.metaDescription') })
 
   .topbar__end {
     gap: var(--space-2);
+  }
+
+  .mainnav {
+    order: 3;
+    flex-basis: 100%;
+    margin-inline: calc(-1 * var(--space-3));
   }
 
   .session__name {
