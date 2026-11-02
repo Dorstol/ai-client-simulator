@@ -209,5 +209,158 @@
     "toFeed": "Abrir o feed de pedidos",
     "invalid": "Confira os campos marcados e salve de novo.",
     "saveError": "Não foi possível salvar o perfil. Verifique sua conexão e tente de novo."
+  },
+  "order": {
+    "metaTitle": "Pedido",
+    "back": "Todos os pedidos",
+    "loading": "Carregando o pedido…",
+    "client": "Cliente: {name}",
+    "brief": "Briefing",
+    "notFound": {
+      "title": "Pedido não encontrado",
+      "body": "Este pedido não existe ou pertence a outra conta. Abra um dos seus pelo feed.",
+      "cta": "Abrir o feed de pedidos"
+    },
+    "error": {
+      "title": "O pedido não carregou",
+      "body": "Não foi possível falar com o servidor. Verifique sua conexão e tente de novo.",
+      "retry": "Tentar de novo"
+    },
+    "track": {
+      "label": "Andamento do pedido"
+    },
+    "status": {
+      "applied": "Proposta enviada",
+      "negotiating": "Negociação",
+      "agreed": "Condições acordadas",
+      "in_progress": "Em andamento",
+      "delivered": "Entregue",
+      "reviewed": "Avaliado",
+      "failed": "Reprovado",
+      "expired": "Vencido"
+    },
+    "chat": {
+      "title": "Chat com {name}",
+      "log": "Mensagens",
+      "you": "Você",
+      "system": "Aviso",
+      "loading": "Carregando mensagens…",
+      "empty": "Ainda não há mensagens.",
+      "typing": "{name} está digitando…",
+      "newMessages": "Novas mensagens",
+      "label": "Mensagem para {name}",
+      "placeholder": "Pergunte sobre o briefing ou proponha condições",
+      "send": "Enviar",
+      "sending": "Enviando…",
+      "counter": "{count} de {max} caracteres",
+      "loadError": "Não foi possível carregar o chat. Tentando de novo…",
+      "refreshError": "Não foi possível atualizar o chat. As novas mensagens aparecem quando a conexão voltar.",
+      "hints": {
+        "applied": "Cumprimente e pergunte o que não está claro no briefing. Preço, prazo e escopo são acordados aqui, no chat.",
+        "negotiating": "Combine preço, prazo e escopo. Quando o cliente aceitar, as condições aparecem no contrato.",
+        "agreed": "As condições estão acordadas. Confirme o contrato para começar a contar o prazo, ou continue a conversa para mudá-las.",
+        "delivered": "O chat fica fechado enquanto sua entrega é avaliada.",
+        "closed": "Este pedido está encerrado. O chat é somente leitura."
+      },
+      "errors": {
+        "closed": "O chat deste pedido está fechado.",
+        "limit": "Você atingiu o limite de mensagens deste pedido.",
+        "invalid": "Uma mensagem precisa ter de 1 a {max} caracteres.",
+        "network": "Não foi possível falar com o servidor. Sua mensagem continua aqui; tente de novo.",
+        "unknown": "A mensagem não foi enviada. Tente de novo em instantes."
+      }
+    },
+    "contract": {
+      "title": "Contrato",
+      "price": "Preço",
+      "deadline": "Prazo",
+      "scope": "Escopo",
+      "pending": "Ainda não acordado",
+      "deadlineDays": "{count} dia | {count} dias",
+      "state": {
+        "draft": "Rascunho",
+        "agreed": "Acordado",
+        "signed": "Assinado"
+      },
+      "noTerms": "Combine preço, prazo e escopo com o cliente no chat. Eles aparecem aqui quando o cliente aceitar.",
+      "confirmNote": "O prazo de {count} dia começa no momento em que você confirmar. | O prazo de {count} dias começa no momento em que você confirmar.",
+      "confirm": "Confirmar e iniciar o prazo",
+      "confirming": "Confirmando…",
+      "signed": "Confirmado. Entrega até {date}.",
+      "errors": {
+        "notAgreed": "O cliente ainda não aceitou as condições. Primeiro combine preço, prazo e escopo no chat.",
+        "changed": "O pedido mudou nesse meio-tempo. O estado atual foi carregado.",
+        "notFound": "Este pedido não está mais disponível.",
+        "network": "Não foi possível falar com o servidor. Verifique sua conexão e tente de novo.",
+        "unknown": "A confirmação não foi concluída. Tente de novo em instantes."
+      }
+    },
+    "countdown": {
+      "title": "Tempo restante",
+      "overdueTitle": "Atraso de",
+      "value": "{days} d {clock}",
+      "due": "Entrega até {date}",
+      "overdueNote": "Entregue o quanto antes: cada hora de atraso reduz a nota do prazo, e o pedido vence ao fim do período de tolerância."
+    },
+    "deliver": {
+      "title": "Entregar o trabalho",
+      "lead": "Envie o link público do site pronto. As verificações automáticas e a avaliação do cliente começam na hora.",
+      "url": "URL do site",
+      "urlHint": "Um endereço http ou https público que abra pela internet.",
+      "urlPlaceholder": "https://your-site.example",
+      "repo": "Repositório, opcional",
+      "repoHint": "Um link do GitHub, por exemplo https://github.com/you/project.",
+      "stack": "Stack que você usou",
+      "stackHint": "Separado por vírgulas, por exemplo: html, css, javascript.",
+      "submit": "Entregar",
+      "submitting": "Entregando…",
+      "errors": {
+        "urlRequired": "Informe o endereço do site pronto.",
+        "stackRequired": "Liste as tecnologias que você usou.",
+        "unsafeUrl": "Este endereço não é acessível pela internet. Use um link http ou https público na porta 80 ou 443.",
+        "repo": "Use um link de repositório do GitHub como https://github.com/you/project.",
+        "stack": "Liste de 1 a 10 tecnologias separadas por vírgulas, cada uma com até 50 caracteres.",
+        "notAllowed": "Só é possível entregar um pedido em andamento. O estado atual foi carregado.",
+        "windowClosed": "O prazo e o período de tolerância terminaram, então a entrega está fechada.",
+        "notFound": "Este pedido não está mais disponível.",
+        "invalid": "Verifique os campos e tente de novo.",
+        "network": "Não foi possível falar com o servidor. Verifique sua conexão e tente de novo.",
+        "unknown": "A entrega não foi concluída. Tente de novo em instantes."
+      }
+    },
+    "delivery": {
+      "title": "Sua entrega",
+      "site": "Site",
+      "repo": "Repositório",
+      "stack": "Stack declarado",
+      "at": "Entregue"
+    },
+    "result": {
+      "reviewingTitle": "Em avaliação",
+      "reviewing": "Verificações automáticas rodam no seu site e depois o cliente escreve uma avaliação. Isso costuma levar alguns minutos.",
+      "reviewedTitle": "Pedido avaliado",
+      "failedTitle": "Pedido reprovado",
+      "expiredTitle": "Pedido vencido",
+      "loading": "Carregando a avaliação…",
+      "loadError": "Não foi possível carregar a avaliação. Verifique sua conexão e tente de novo.",
+      "retry": "Tentar de novo",
+      "score": "Nota",
+      "points": "{score} de {max}",
+      "parts": {
+        "checklist": "Checklist de aceitação",
+        "communication": "Comunicação",
+        "deadline": "Prazo"
+      },
+      "strengths": "O que deu certo",
+      "gaps": "O que melhorar",
+      "review": "Avaliação do cliente",
+      "signature": "{name}, cliente",
+      "fail": {
+        "lost_to_competitor": "O cliente escolheu outro freelancer: a conversa ficou parada por tempo demais.",
+        "stack_mismatch": "O stack entregue não corresponde ao que o cliente pediu, então o pedido foi reprovado.",
+        "expired": "O prazo e o período de tolerância terminaram sem uma entrega.",
+        "unknown": "Este pedido foi reprovado."
+      }
+    }
   }
 }

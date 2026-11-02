@@ -209,5 +209,158 @@
     "toFeed": "Open the order feed",
     "invalid": "Check the highlighted fields and save again.",
     "saveError": "Couldn't save the profile. Check your connection and try again."
+  },
+  "order": {
+    "metaTitle": "Order",
+    "back": "All orders",
+    "loading": "Loading the order…",
+    "client": "Client: {name}",
+    "brief": "Brief",
+    "notFound": {
+      "title": "Order not found",
+      "body": "This order doesn't exist or belongs to another account. Open one of yours from the feed.",
+      "cta": "Open the order feed"
+    },
+    "error": {
+      "title": "The order didn't load",
+      "body": "Couldn't reach the server. Check your connection and try again.",
+      "retry": "Try again"
+    },
+    "track": {
+      "label": "Order progress"
+    },
+    "status": {
+      "applied": "Applied",
+      "negotiating": "Negotiating",
+      "agreed": "Terms agreed",
+      "in_progress": "In progress",
+      "delivered": "Delivered",
+      "reviewed": "Reviewed",
+      "failed": "Failed",
+      "expired": "Expired"
+    },
+    "chat": {
+      "title": "Chat with {name}",
+      "log": "Messages",
+      "you": "You",
+      "system": "Notice",
+      "loading": "Loading messages…",
+      "empty": "No messages yet.",
+      "typing": "{name} is typing…",
+      "newMessages": "New messages",
+      "label": "Message to {name}",
+      "placeholder": "Ask about the brief or propose terms",
+      "send": "Send",
+      "sending": "Sending…",
+      "counter": "{count} of {max} characters",
+      "loadError": "Couldn't load the chat. Retrying…",
+      "refreshError": "Couldn't refresh the chat. New messages will show up once the connection is back.",
+      "hints": {
+        "applied": "Say hello and ask what's unclear in the brief. Price, deadline and scope are agreed here, in the chat.",
+        "negotiating": "Agree on price, deadline and scope. Once the client accepts, the terms appear in the contract.",
+        "agreed": "Terms are agreed. Confirm the contract to start the clock, or keep talking to change them.",
+        "delivered": "The chat is closed while your delivery is reviewed.",
+        "closed": "This order is closed. The chat is read-only."
+      },
+      "errors": {
+        "closed": "The chat for this order is closed.",
+        "limit": "You've reached the message limit for this order.",
+        "invalid": "A message needs 1 to {max} characters.",
+        "network": "Couldn't reach the server. Your message is still here; try again.",
+        "unknown": "The message didn't send. Try again in a moment."
+      }
+    },
+    "contract": {
+      "title": "Contract",
+      "price": "Price",
+      "deadline": "Deadline",
+      "scope": "Scope",
+      "pending": "Not agreed yet",
+      "deadlineDays": "{count} day | {count} days",
+      "state": {
+        "draft": "Draft",
+        "agreed": "Agreed",
+        "signed": "Signed"
+      },
+      "noTerms": "Agree on price, deadline and scope with the client in the chat. They appear here once the client accepts.",
+      "confirmNote": "The {count}-day deadline starts the moment you confirm.",
+      "confirm": "Confirm and start the clock",
+      "confirming": "Confirming…",
+      "signed": "Confirmed. Due {date}.",
+      "errors": {
+        "notAgreed": "The client hasn't agreed to terms yet. Settle price, deadline and scope in the chat first.",
+        "changed": "The order changed in the meantime. The latest state is loaded.",
+        "notFound": "This order is no longer available.",
+        "network": "Couldn't reach the server. Check your connection and try again.",
+        "unknown": "Confirmation didn't go through. Try again in a moment."
+      }
+    },
+    "countdown": {
+      "title": "Time left",
+      "overdueTitle": "Late by",
+      "value": "{days}d {clock}",
+      "due": "Due {date}",
+      "overdueNote": "Deliver as soon as you can: every hour late lowers the deadline score, and the order expires after the grace period."
+    },
+    "deliver": {
+      "title": "Deliver the work",
+      "lead": "Send the public link to the finished site. Automated checks and the client's review start right away.",
+      "url": "Site URL",
+      "urlHint": "A public http or https address that opens from the internet.",
+      "urlPlaceholder": "https://your-site.example",
+      "repo": "Repository, optional",
+      "repoHint": "A GitHub link, for example https://github.com/you/project.",
+      "stack": "Stack you used",
+      "stackHint": "Comma-separated, for example: html, css, javascript.",
+      "submit": "Deliver",
+      "submitting": "Delivering…",
+      "errors": {
+        "urlRequired": "Enter the address of the finished site.",
+        "stackRequired": "List the technologies you used.",
+        "unsafeUrl": "This address isn't reachable from the internet. Use a public http or https link on port 80 or 443.",
+        "repo": "Use a GitHub repository link like https://github.com/you/project.",
+        "stack": "List 1 to 10 technologies, separated by commas, each up to 50 characters.",
+        "notAllowed": "Only an order in progress can be delivered. The latest state is loaded.",
+        "windowClosed": "The deadline and its grace period have passed, so delivery is closed.",
+        "notFound": "This order is no longer available.",
+        "invalid": "Check the fields and try again.",
+        "network": "Couldn't reach the server. Check your connection and try again.",
+        "unknown": "The delivery didn't go through. Try again in a moment."
+      }
+    },
+    "delivery": {
+      "title": "Your delivery",
+      "site": "Site",
+      "repo": "Repository",
+      "stack": "Declared stack",
+      "at": "Delivered"
+    },
+    "result": {
+      "reviewingTitle": "Under review",
+      "reviewing": "Automated checks run against your site, then the client writes a review. This usually takes a few minutes.",
+      "reviewedTitle": "Order reviewed",
+      "failedTitle": "Order failed",
+      "expiredTitle": "Order expired",
+      "loading": "Loading the review…",
+      "loadError": "Couldn't load the review. Check your connection and try again.",
+      "retry": "Try again",
+      "score": "Score",
+      "points": "{score} of {max}",
+      "parts": {
+        "checklist": "Acceptance checklist",
+        "communication": "Communication",
+        "deadline": "Deadline"
+      },
+      "strengths": "What went well",
+      "gaps": "What to improve",
+      "review": "Client's review",
+      "signature": "{name}, client",
+      "fail": {
+        "lost_to_competitor": "The client chose another freelancer: the conversation went quiet for too long.",
+        "stack_mismatch": "The delivered stack doesn't match what the client asked for, so the order failed.",
+        "expired": "The deadline and its grace period passed without a delivery.",
+        "unknown": "This order failed."
+      }
+    }
   }
 }

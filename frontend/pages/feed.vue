@@ -24,7 +24,8 @@ definePageMeta({ middleware: 'auth' })
 const VIEWS: readonly FeedView[] = ['list', 'cards']
 const CLOCK_TICK_MS = 60_000
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
+const localePath = useLocalePath()
 const route = useRoute()
 const router = useRouter()
 const api = useApiClient()
@@ -143,9 +144,7 @@ function onClose({ stale }: { stale: boolean }): void {
 }
 
 async function onApplied(orderId: string): Promise<void> {
-  // localePath() cannot resolve the order route until its page exists (Task 16) and would drop
-  // the locale prefix, so build the prefix-strategy path directly.
-  await navigateTo(`/${locale.value}/orders/${encodeURIComponent(orderId)}`)
+  await navigateTo(localePath(`/orders/${encodeURIComponent(orderId)}`))
 }
 
 watch(

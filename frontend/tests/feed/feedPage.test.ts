@@ -203,14 +203,22 @@ describe('order panel and apply', () => {
     expect(panel.get('.order-detail__apply').text()).toBe('Apply')
   })
 
-  it('applies and goes to the localized order page', async () => {
-    const page = await openFirstOrder()
+  it.each([
+    ['/en/feed', `/en/orders/${ORDER_ID}`, 'orders-id___en'],
+    ['/ru/feed', `/ru/orders/${ORDER_ID}`, 'orders-id___ru'],
+  ])('applies from %s and goes to the localized order page', async (feed, target, routeName) => {
+    const page = await mountFeed(feed)
+    await page.get('.feed-row__open').trigger('click')
     vi.mocked(navigateTo).mockImplementationOnce(() => Promise.resolve())
 
     await page.get('.order-detail__apply').trigger('click')
 
-    await vi.waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/en/orders/${ORDER_ID}`))
+    await vi.waitFor(() => expect(navigateTo).toHaveBeenCalledWith(target))
     expect(server.applyBodies).toEqual([{ library_order_id: feedItem().library_order_id }])
+    // The link must land on the order room page, not on a path the router cannot match.
+    const resolved = useRouter().resolve(target)
+    expect(resolved.name).toBe(routeName)
+    expect(resolved.params).toEqual({ id: ORDER_ID })
   })
 
   it.each([

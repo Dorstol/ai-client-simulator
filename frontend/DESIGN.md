@@ -78,6 +78,18 @@ List view (default): a dense ledger of rows separated by 1 px hairlines.
 - Cards view (secondary): the same content in an `auto-fill, minmax(var(--card-min), 1fr)` grid, with the stripe moved to the card's top edge (6 px tall). The List/Cards toggle is a two-segment control and the choice persists in `localStorage`.
 - Below 48rem, rows collapse to two lines: title and chips, then money and signals in one wrapping line.
 
+### Order room (Task 16)
+
+`/{locale}/orders/{id}` is the order's working sheet:
+
+- **Header.** "All orders" back link, the order title (display face, up to 60 px), "Client: <name>" with the name as a `.sim-value` plus one `SimTag`, then the progress line.
+- **Progress line.** Six steps (Applied, Negotiating, Terms agreed, In progress, Delivered, Reviewed), each a 3 px top rule: carbon for steps reached, `--rule` for steps ahead, the current one in carbon with `aria-current="step"`. A failed or expired order stops at the last step it reached and ends in a `--hard` outcome step. Below 40rem the other steps shrink to bare rules and only the current label shows.
+- **Two columns from 64rem.** The brief and the chat on the left; a 23rem side column with the result, the countdown, the contract, the delivery form and the delivery summary. On phones the side column comes first, since it holds what needs doing now.
+- **Chat.** Client bubbles carry the dashed magenta border (simulated); the user's own bubbles are carbon wash with a solid carbon edge (real work); platform notices sit centered in `--ink-soft`. "<name> is typing…" shows in a dashed bubble while the client owes a reply to the user's last message. It does not animate (no idle motion).
+- **Contract.** Agreed terms are carbon figures with a carbon edge on the card. Confirm is the one primary action and is disabled until the client has agreed to price, deadline and scope.
+- **Countdown.** Carbon top rule while time is left, `--hard` once overdue ("Late by"). Figures are tabular, so the ticking clock never jitters.
+- **Result.** Score out of 100 and three bars (checklist /50, communication /30, deadline /20). The client's review sits in the dashed sim box, since the client is simulated.
+
 ## Motion
 
 - **One orchestrated moment:** on the login page the sample order slip prints out of a dispatch slot (720 ms, `--ease-out`). When it lands, the deadline starts ticking. Nothing else moves on its own.
@@ -95,6 +107,11 @@ List view (default): a dense ledger of rows separated by 1 px hairlines.
 - `feed/FeedFilters`: stack chips, a budget range in whole currency units, a deadline select and a difficulty segmented control. Filters live in the page URL (`stacks`, `budget_from`, `budget_to`, `deadline`, `difficulty`).
 - `feed/EmptyFeed`: the empty states (no profile, filters too narrow, nothing left for the profile). Each one has a call to action.
 - `feed/OrderDetail`: the order panel, a native modal `<dialog>` that slides in from the right and becomes a full-screen sheet on phones. The simulated market sits in the same dashed box as on the login slip.
+- `order/ChatPanel`: the order chat. Polls every 5 s (one request at a time, paused in a hidden tab, backing off on errors, stopped once the order is final), shows only delivered messages, renders text only.
+- `order/ContractCard`: price, deadline and scope, with Confirm enabled only for an agreed order with all three terms.
+- `order/Countdown`: time to `deadline_at`; overdue strictly after it.
+- `order/DeliverForm`: site URL, optional GitHub repository and declared stack, with API errors placed next to their field.
+- `order/ResultPanel`: under review, the score and the client's review, or why the order failed or expired.
 
 ## Copy
 
