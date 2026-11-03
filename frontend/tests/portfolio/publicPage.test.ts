@@ -136,6 +136,19 @@ describe('public portfolio', () => {
     expect(server.gets).toBe(2)
   })
 
+  it.each([
+    ['with published cases', 2, 'index, follow'],
+    ['with nothing published', 0, 'noindex'],
+  ])('tells crawlers what to do with a page %s', async (_case, count, robots) => {
+    server.get = () =>
+      json(200, publicPortfolio({ cases: Array.from({ length: count }, () => publicCase()) }))
+    await mountPublic()
+
+    await vi.waitFor(() =>
+      expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe(robots),
+    )
+  })
+
   it('titles the page in the interface language', async () => {
     await mountPublic(SLUG, 'ru')
 

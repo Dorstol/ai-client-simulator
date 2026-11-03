@@ -65,7 +65,8 @@ useSeoMeta({
   ogType: 'profile',
   ogSiteName: () => t('brand.name'),
   twitterCard: 'summary',
-  robots: () => (view.value === 'ready' ? 'index, follow' : 'noindex'),
+  // An open page with nothing published (every case hidden again) is thin content: keep it out.
+  robots: () => (view.value === 'ready' && count.value > 0 ? 'index, follow' : 'noindex'),
 })
 </script>
 
