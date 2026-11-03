@@ -12,7 +12,7 @@ from src.modules.feed.service import DESCRIPTION_MAX_CHARS, FIRST_SENTENCE
 from src.modules.library.loader import LibraryLoader
 from src.modules.library.models import Difficulty, Persona
 from src.modules.library.schemas import ChecklistItem, ChecklistKind, LibraryOrderCreate
-from src.modules.review.stack_check import declared_in_library
+from src.modules.review.stack_check import FAMILIES, declared_in_library
 
 # Argument names each scenario reads; scenarios ignore unknown keys, so a typo would pass silently.
 SCENARIO_ARGUMENTS: dict[str, frozenset[str]] = {
@@ -27,7 +27,6 @@ SCENARIO_ARGUMENTS: dict[str, frozenset[str]] = {
 SELECTOR_ARGUMENTS = ("selector", "form_selector")
 EXPECTED_TEXT_ARGUMENTS = ("text", "success_text")
 PLAIN_WEB_STACKS = ["html", "css", "javascript"]
-FRAMEWORKS = {"vue", "react"}
 LEAKY_WORDS = ("checklist", "gotcha", "scenario", "selector", "hidden", "auto check")
 # Sane bounds per difficulty: (min budget cents, max budget cents, min days, max days).
 BOUNDS = {
@@ -93,7 +92,8 @@ def test_stacks_follow_the_front_end_family() -> None:
         if entry.difficulty is Difficulty.EASY:
             assert entry.stacks == PLAIN_WEB_STACKS, entry.slug
         else:
-            assert len(set(entry.stacks) & FRAMEWORKS) == 1, entry.slug
+            # The whole family, so the feed also shows the order to Nuxt and Next developers.
+            assert frozenset(entry.stacks) in FAMILIES, entry.slug
             # Declaring plain HTML/CSS/JS must not satisfy a framework order's stack check.
             assert not declared_in_library(PLAIN_WEB_STACKS, entry.stacks), entry.slug
 

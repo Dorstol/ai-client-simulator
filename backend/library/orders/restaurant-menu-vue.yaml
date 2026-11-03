@@ -1,6 +1,6 @@
 slug: restaurant-menu-vue
 specialty: web_developer
-stacks: [vue]
+stacks: [vue, nuxt]
 difficulty: medium
 budget_min_cents: 30000
 budget_max_cents: 55000

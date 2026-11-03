@@ -1,6 +1,6 @@
 slug: candle-shop-catalog-react
 specialty: web_developer
-stacks: [react]
+stacks: [react, next]
 difficulty: medium
 budget_min_cents: 35000
 budget_max_cents: 70000

@@ -32,14 +32,35 @@ DETECTABLE_STACKS: dict[str, tuple[str, ...]] = {
 }
 
 
-@beartype
-def declared_in_library(declared_stack: list[str], library_stacks: list[str]) -> bool:
-    allowed = {stack.strip().lower() for stack in library_stacks}
-    return any(stack.strip().lower() in allowed for stack in declared_stack)
-
-
 # A framework and its meta-framework share one dependency tree, so either satisfies the other.
 FAMILIES: tuple[frozenset[str], ...] = (frozenset({"vue", "nuxt"}), frozenset({"react", "next"}))
+VERSION_SUFFIX = re.compile(r"[\s@-]*v?\d+(?:\.\d+)*$")
+JS_SUFFIX = re.compile(r"\.?js$")
+
+
+@beartype
+def normalize_stack_token(token: str) -> str:
+    """'Vue.js 3' -> 'vue', 'HTML5' -> 'html'; a token that would become empty is kept."""
+    name = token.strip().lower()
+    for pattern in (VERSION_SUFFIX, JS_SUFFIX, VERSION_SUFFIX):
+        stripped = pattern.sub("", name).strip()
+        if stripped:
+            name = stripped
+    return name
+
+
+def _with_families(stacks: set[str]) -> set[str]:
+    expanded = set(stacks)
+    for family in FAMILIES:
+        if expanded & family:
+            expanded |= family
+    return expanded
+
+
+@beartype
+def declared_in_library(declared_stack: list[str], library_stacks: list[str]) -> bool:
+    allowed = _with_families({normalize_stack_token(stack) for stack in library_stacks})
+    return any(normalize_stack_token(stack) in allowed for stack in declared_stack)
 
 
 def _names(token: str, text: str) -> bool:
@@ -53,10 +74,7 @@ def manifest_contradicts(required_stacks: list[str], manifest_text: str | None) 
     signature (html, css, js) are never grounds for a mismatch."""
     if manifest_text is None:
         return False
-    required = {stack.strip().lower() for stack in required_stacks}
-    for family in FAMILIES:
-        if required & family:
-            required |= family
+    required = _with_families({stack.strip().lower() for stack in required_stacks})
     haystack = manifest_text.lower()
     required_signatures = {
         token for stack in required for token in DETECTABLE_STACKS.get(stack, ())

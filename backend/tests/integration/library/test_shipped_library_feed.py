@@ -44,6 +44,8 @@ async def test_feed_shows_every_shipped_order_to_a_matching_junior_plus(
         (Grade.JUNIOR, ["vue", "react"], {}),
         (Grade.JUNIOR_PLUS, ["vue"], {"medium": 2}),
         (Grade.JUNIOR_PLUS, ["react"], {"medium": 1}),
+        (Grade.JUNIOR_PLUS, ["nuxt"], {"medium": 2}),
+        (Grade.JUNIOR_PLUS, ["next"], {"medium": 1}),
     ],
 )
 async def test_feed_filters_shipped_orders_by_grade_and_stack(

@@ -1,6 +1,6 @@
 slug: event-countdown-rsvp
 specialty: web_developer
-stacks: [vue]
+stacks: [vue, nuxt]
 difficulty: medium
 budget_min_cents: 25000
 budget_max_cents: 45000

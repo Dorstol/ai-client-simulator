@@ -8,6 +8,7 @@ from src.modules.review.stack_check import (
     RepoInspector,
     declared_in_library,
     manifest_contradicts,
+    normalize_stack_token,
 )
 
 
@@ -17,6 +18,50 @@ from src.modules.review.stack_check import (
 )
 def test_declared_stack_must_overlap_library_stacks(declared: list[str], expected: bool) -> None:
     assert declared_in_library(declared, ["vue", "nuxt"]) is expected
+
+
+@pytest.mark.parametrize(
+    ("token", "expected"),
+    [
+        ("Vue 3", "vue"),
+        ("vue.js", "vue"),
+        ("Vue.js 3", "vue"),
+        ("VueJS", "vue"),
+        ("vue@3.4", "vue"),
+        ("React 18.2", "react"),
+        ("react.js", "react"),
+        ("Next.js 14", "next"),
+        ("nuxt v3", "nuxt"),
+        ("HTML5", "html"),
+        ("  CSS3 ", "css"),
+        ("js", "js"),
+        ("JavaScript", "javascript"),
+        ("ES6", "es"),
+        ("3", "3"),
+    ],
+)
+def test_normalize_stack_token_drops_versions_and_js_suffixes(token: str, expected: str) -> None:
+    assert normalize_stack_token(token) == expected
+
+
+@pytest.mark.parametrize(
+    ("declared", "library", "expected"),
+    [
+        (["Vue 3"], ["vue", "nuxt"], True),
+        (["Vue.js 3", "Vite"], ["vue"], True),
+        (["Nuxt"], ["vue"], True),
+        (["vue"], ["nuxt"], True),
+        (["Next.js 14"], ["react"], True),
+        (["React 18"], ["react", "next"], True),
+        (["nuxt"], ["react", "next"], False),
+        (["html", "css", "javascript"], ["vue", "nuxt"], False),
+        (["HTML5", "CSS3", "JS"], ["html", "css", "javascript"], True),
+    ],
+)
+def test_declared_stack_matches_aliases_and_framework_families(
+    declared: list[str], library: list[str], expected: bool
+) -> None:
+    assert declared_in_library(declared, library) is expected
 
 
 REACT_ONLY = '{"dependencies": {"react": "^18", "react-dom": "^18"}}'
