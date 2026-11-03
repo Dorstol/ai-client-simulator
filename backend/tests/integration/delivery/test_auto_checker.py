@@ -38,6 +38,13 @@ HOME = """<!doctype html>
 <form id="contact" method="post" action="/contact">
   <input name="name"><input name="email"><button type="submit">Send</button>
 </form>
+<button type="button" id="hours-toggle">Opening hours</button>
+<p id="hours" hidden>Open daily from 7 am</p>
+<script>
+  document.getElementById("hours-toggle").addEventListener("click", () => {
+    document.getElementById("hours").hidden = false;
+  });
+</script>
 </body></html>"""
 
 HOSTILE = """<!doctype html>
@@ -243,6 +250,8 @@ CHECKLIST = [
         values="name=Ada;email=ada@example.com",
         success_text="thanks for your message",
     ),
+    auto("phone", "no_horizontal_scroll"),
+    auto("hours", "click_changes_text", selector="#hours-toggle", text="open daily from 7"),
     auto("mystery", "teleport_check"),
     ChecklistItem(id="tone", description="Friendly tone", kind=ChecklistKind.AI),
 ]
@@ -260,6 +269,8 @@ async def test_auto_checker_reports_pass_and_fail_per_item(site: FixtureSite) ->
         ("booking", True),
         ("gallery", False),
         ("contact", True),
+        ("phone", True),
+        ("hours", True),
         ("mystery", False),
     ]
     assert report.items[-1].evidence == "unknown scenario"

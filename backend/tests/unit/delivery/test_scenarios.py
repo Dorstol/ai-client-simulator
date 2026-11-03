@@ -8,11 +8,14 @@ from playwright.async_api import Browser, Page, Route, async_playwright
 from src.modules.delivery.scenarios import (
     MAX_ATTRIBUTE_CHARS,
     MAX_PAGE_TEXT_CHARS,
+    MOBILE_VIEWPORT,
     SCENARIOS,
     Scenario,
+    click_changes_text,
     element_exists,
     form_submits,
     has_viewport_meta,
+    no_horizontal_scroll,
     page_has_text,
     page_loads,
 )
@@ -53,13 +56,15 @@ async def serve(page: Page, status: int, body: str) -> None:
     await page.route(f"{FIXTURE_URL}**", fulfill)
 
 
-def test_scenario_registry_has_exactly_the_initial_set() -> None:
+def test_scenario_registry_has_exactly_the_known_set() -> None:
     assert set(SCENARIOS) == {
         "page_loads",
         "has_viewport_meta",
         "page_has_text",
         "element_exists",
         "form_submits",
+        "no_horizontal_scroll",
+        "click_changes_text",
     }
 
 
@@ -389,6 +394,7 @@ async def test_form_submits_fallback_never_submits_a_different_form(page: Page) 
         (element_exists, {"selector": "_react=App"}),
         (element_exists, {"selector": "#app >> _vue = list-item"}),
         (form_submits, {"form_selector": "_react=Form", "values": "", "success_text": "x"}),
+        (click_changes_text, {"selector": "_vue=faq-item", "text": "x"}),
     ],
 )
 async def test_selectors_that_run_in_the_page_world_are_rejected(
@@ -503,3 +509,215 @@ async def test_form_submits_selects_an_option_without_reading_its_value(page: Pa
 
     assert peak_rss_bytes() - before < RSS_GROWTH_LIMIT_BYTES
     assert result.passed, result.evidence
+
+
+def phone_page(head: str, body: str) -> str:
+    return f"<!doctype html><html><head>{VIEWPORT}{head}</head><body>{body}</body></html>"
+
+
+@pytest.mark.parametrize(
+    ("head", "body", "passed"),
+    [
+        ("", "<p>Fits any screen</p>", True),
+        ("", '<div style="width:1200px">Fixed desktop layout</div>', False),
+        (
+            "<style>.wide{width:1200px} @media (max-width:600px){.wide{width:auto}}</style>",
+            '<div class="wide">Media query</div>',
+            True,
+        ),
+        ("<style>body{overflow-x:hidden}</style>", '<div style="width:1200px">x</div>', False),
+        ("<style>html,body{overflow-x:hidden}</style>", '<div style="width:1200px">x</div>', True),
+        ("<style>body{margin:0}</style>", '<div style="width:376px">1px over</div>', True),
+        ("<style>body{margin:0}</style>", '<div style="width:380px">5px over</div>', False),
+    ],
+)
+async def test_no_horizontal_scroll_measures_the_page_at_phone_width(
+    page: Page, head: str, body: str, passed: bool
+) -> None:
+    await serve(page, 200, phone_page(head, body))
+    await page.goto(FIXTURE_URL)
+
+    result = await no_horizontal_scroll(page, {})
+
+    assert result.passed is passed, result.evidence
+    assert page.viewport_size == MOBILE_VIEWPORT
+
+
+async def test_no_horizontal_scroll_reloads_so_scripts_lay_out_for_the_phone(page: Page) -> None:
+    # Fits on the 1280px desktop either way; only a fresh load at phone width picks 100%.
+    script = (
+        '<div id="box">x</div><script>document.getElementById("box").style.width = '
+        'window.innerWidth < 600 ? "100%" : "1200px";</script>'
+    )
+    await serve(page, 200, phone_page("", script))
+    await page.goto(FIXTURE_URL)
+
+    result = await no_horizontal_scroll(page, {})
+
+    assert result.passed, result.evidence
+
+
+async def test_no_horizontal_scroll_needs_a_loaded_page(page: Page) -> None:
+    result = await no_horizontal_scroll(page, {})
+
+    assert not result.passed
+    assert "no page" in result.evidence
+
+
+async def test_no_horizontal_scroll_ignores_tampered_page_builtins(page: Page) -> None:
+    await serve(
+        page,
+        200,
+        phone_page(
+            "",
+            "<p>fits</p><script>const big = 'x'.repeat(30000000);"
+            "Object.defineProperty(Element.prototype, 'scrollWidth', "
+            "{ get() { throw new Error(big); } });"
+            "Object.defineProperty(Document.prototype, 'scrollingElement', "
+            "{ get() { return big; } });</script>",
+        ),
+    )
+    await page.goto(FIXTURE_URL)
+    before = peak_rss_bytes()
+
+    result = await no_horizontal_scroll(page, {})
+
+    assert peak_rss_bytes() - before < RSS_GROWTH_LIMIT_BYTES
+    assert result.passed, result.evidence
+
+
+# A max-height accordion clips its answer: Playwright alone calls the clipped <p> visible.
+ACCORDION = """<!doctype html><html><head><style>
+.answer { max-height: 0; overflow: hidden; transition: max-height 0.2s; }
+.open .answer { max-height: 300px; }
+</style></head><body>
+<div class="item"><button class="question">Do I need to bring my own mat?</button>
+<div class="answer"><p>No, we have mats, blocks and blankets for everyone.</p></div></div>
+<details><summary>Is there parking?</summary><p>Free street parking after 6 pm.</p></details>
+SCRIPT
+</body></html>"""
+ACCORDION_SCRIPT = """<script>
+for (const button of document.querySelectorAll(".question")) {
+  button.addEventListener("click", () => button.parentElement.classList.toggle("open"));
+}
+</script>"""
+
+MENU = """<!doctype html><body>
+<button type="button" class="filter" hidden>Vegetarian</button>
+<button type="button" class="filter">Vegetarian</button>
+<ul><li data-veg="no">Lamb kofta</li><li data-veg="yes">Mushroom risotto</li></ul>
+SCRIPT
+</body>"""
+MENU_SCRIPT = """<script>
+for (const button of document.querySelectorAll(".filter")) {
+  button.addEventListener("click", () => {
+    for (const item of document.querySelectorAll("li")) item.hidden = item.dataset.veg === "no";
+  });
+}
+</script>"""
+
+
+@pytest.mark.parametrize(
+    ("selector", "text"),
+    [
+        (':text("Do I need to bring my own mat")', "we have mats, blocks"),
+        (':text("is there parking")', "FREE street parking"),
+    ],
+)
+async def test_click_changes_text_reveals_a_collapsed_answer(
+    page: Page, selector: str, text: str
+) -> None:
+    await page.set_content(ACCORDION.replace("SCRIPT", ACCORDION_SCRIPT))
+
+    result = await click_changes_text(page, {"selector": selector, "text": text})
+
+    assert result.passed, result.evidence
+
+
+async def test_click_changes_text_fails_when_the_answer_is_shown_before_the_click(
+    page: Page,
+) -> None:
+    await page.set_content(
+        "<body><button>Do I need to bring my own mat?</button><p>No, we have mats.</p></body>"
+    )
+
+    result = await click_changes_text(page, {"selector": "button", "text": "we have mats"})
+
+    assert not result.passed
+    assert "already shown" in result.evidence
+
+
+async def test_click_changes_text_fails_when_a_clipped_answer_never_opens(page: Page) -> None:
+    await page.set_content(ACCORDION.replace("SCRIPT", ""))
+
+    result = await click_changes_text(
+        page, {"selector": ".question", "text": "we have mats", "state": "visible"}
+    )
+
+    assert not result.passed
+    assert "did not appear" in result.evidence
+
+
+async def test_click_changes_text_hides_text_with_the_first_visible_match(page: Page) -> None:
+    await page.set_content(MENU.replace("SCRIPT", MENU_SCRIPT))
+
+    result = await click_changes_text(
+        page,
+        {"selector": 'button:has-text("Vegetarian")', "text": "lamb kofta", "state": "hidden"},
+    )
+
+    assert result.passed, result.evidence
+    assert await page.get_by_text("Mushroom risotto").is_visible()
+
+
+async def test_click_changes_text_fails_when_hidden_text_stays_visible(page: Page) -> None:
+    await page.set_content(MENU.replace("SCRIPT", ""))
+
+    result = await click_changes_text(
+        page, {"selector": ".filter", "text": "lamb kofta", "state": "hidden"}
+    )
+
+    assert not result.passed
+    assert "still shown" in result.evidence
+
+
+async def test_click_changes_text_hidden_needs_the_text_shown_first(page: Page) -> None:
+    await page.set_content(MENU.replace("SCRIPT", MENU_SCRIPT))
+
+    result = await click_changes_text(
+        page, {"selector": ".filter", "text": "beef stew", "state": "hidden"}
+    )
+
+    assert not result.passed
+    assert "not shown before" in result.evidence
+
+
+async def test_click_changes_text_needs_a_visible_element_to_click(page: Page) -> None:
+    await page.set_content("<body><button hidden>Open</button><p hidden>Answer</p></body>")
+
+    result = await click_changes_text(page, {"selector": "button", "text": "answer"})
+
+    assert not result.passed
+    assert "no visible element" in result.evidence
+
+
+@pytest.mark.parametrize(
+    ("args", "name"),
+    [
+        ({}, "selector"),
+        ({"selector": "button"}, "text"),
+        ({"selector": "button", "text": "x" * 501}, "text"),
+        ({"selector": "button", "text": "x", "state": "shown"}, "state"),
+        ({"selector": "button", "text": "x", "state": "Hidden"}, "state"),
+        ({"selector": "button", "text": "x", "state": ""}, "state"),
+    ],
+)
+async def test_click_changes_text_rejects_bad_arguments(
+    page: Page, args: dict[str, str], name: str
+) -> None:
+    await page.set_content("<body><button>Open</button><p hidden>x</p></body>")
+
+    result = await click_changes_text(page, args)
+
+    assert not result.passed
+    assert result.evidence == f"invalid argument: {name}"

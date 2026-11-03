@@ -8,7 +8,7 @@ from typing import Protocol, cast
 
 from beartype import beartype
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Locator, Page
+from playwright.async_api import Locator, Page, ViewportSize
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from src.modules.delivery.schemas import CheckResult
@@ -29,6 +29,11 @@ SUBMIT_CONTROLS = 'button[type="submit" i], input[type="submit" i], button:not([
 RADIO = 'input[type="radio" i]'
 CHECKBOX = 'input[type="checkbox" i]'
 SELECT = "select"
+MOBILE_VIEWPORT: ViewportSize = {"width": 375, "height": 812}
+# Layout rounding can leave a fitting page one pixel wider than the screen.
+OVERFLOW_TOLERANCE_PX = 1
+CLICK_STATES = frozenset({"visible", "hidden"})
+SHOWN_CHECK_MS = 1000
 # Playwright evaluates _react and _vue selectors in the page's own JS world; every other engine
 # runs in its isolated utility world, out of reach of page scripts.
 PAGE_WORLD_ENGINES = re.compile(r"_(?:react|vue)\s*=")
@@ -85,6 +90,15 @@ SELECT_OPTION_SCRIPT = """function (formSelector, formCount, fieldSelector, fiel
     select.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     select.dispatchEvent(new Event("change", { bubbles: true }));
     return 1;
+  } catch (error) {
+    return -2;
+  }
+}"""
+HORIZONTAL_OVERFLOW_SCRIPT = """function (tolerance) {
+  try {
+    const root = document.scrollingElement || document.documentElement;
+    if (!root) return -1;
+    return root.scrollWidth <= root.clientWidth + tolerance ? 1 : 0;
   } catch (error) {
     return -2;
   }
@@ -269,6 +283,19 @@ async def _fill(page: Page, form: _Form, name: str, value: str) -> str | None:
     return None
 
 
+async def _shown(target: Locator, timeout_ms: float | None = None) -> bool:
+    """Wait until a person could see the target: a trial click hit-tests it after scrolling.
+
+    Playwright's own visibility test only needs a non-empty box, so text inside a collapsed
+    ancestor (max-height: 0 with overflow: hidden, the usual accordion) would count as visible.
+    """
+    try:
+        await target.click(trial=True, timeout=timeout_ms)
+    except PlaywrightTimeoutError:
+        return False
+    return True
+
+
 async def _request_submit(page: Page, form: _Form) -> str | None:
     status = await _run_privately(page, REQUEST_SUBMIT_SCRIPT, form.selector, form.count)
     if status == OK:
@@ -346,10 +373,56 @@ async def form_submits(page: Page, args: dict[str, str]) -> tuple[bool, str]:
     return True, "success text appeared after submitting"
 
 
+@_scenario("no_horizontal_scroll")
+async def no_horizontal_scroll(page: Page, args: dict[str, str]) -> tuple[bool, str]:
+    if not page.url.startswith(("http://", "https://")):
+        return False, "no page was loaded"
+    await page.set_viewport_size(MOBILE_VIEWPORT)
+    # A fresh load at phone width, so scripts that pick a layout from the window size run too.
+    await page.reload(wait_until="load")
+    status = await _run_privately(page, HORIZONTAL_OVERFLOW_SCRIPT, OVERFLOW_TOLERANCE_PX)
+    width = MOBILE_VIEWPORT["width"]
+    if status == OK:
+        return True, f"the page fits a {width}px wide phone screen"
+    if status == NOT_MATCHED:
+        return False, f"the page is wider than a {width}px phone screen and scrolls sideways"
+    return False, "could not measure the page width"
+
+
+@_scenario("click_changes_text")
+async def click_changes_text(page: Page, args: dict[str, str]) -> tuple[bool, str]:
+    selector = _selector_argument(args, "selector")
+    wanted = _text_argument(args, "text", MAX_TEXT_LENGTH)
+    state = args.get("state", "visible")
+    if state not in CLICK_STATES:
+        raise _InvalidArgument("state")
+    matches = page.get_by_text(wanted).filter(visible=True).first
+    shown_before = await _shown(matches, SHOWN_CHECK_MS)
+    if state == "visible" and shown_before:
+        return False, "the text was already shown before the click"
+    if state == "hidden" and not shown_before:
+        return False, "the text was not shown before the click"
+    targets = page.locator(selector).filter(visible=True)
+    if await targets.count() == 0:
+        return False, "no visible element matched the selector to click"
+    await targets.first.click()
+    if state == "visible":
+        if not await _shown(matches):
+            return False, "the text did not appear after the click"
+        return True, "the text appeared after the click"
+    try:
+        await matches.wait_for(state="hidden")
+    except PlaywrightTimeoutError:
+        return False, "the text was still shown after the click"
+    return True, "the text disappeared after the click"
+
+
 SCENARIOS: dict[str, Scenario] = {
     "page_loads": page_loads,
     "has_viewport_meta": has_viewport_meta,
     "page_has_text": page_has_text,
     "element_exists": element_exists,
     "form_submits": form_submits,
+    "no_horizontal_scroll": no_horizontal_scroll,
+    "click_changes_text": click_changes_text,
 }
