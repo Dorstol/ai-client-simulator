@@ -1,0 +1,66 @@
+slug: event-countdown-rsvp
+specialty: web_developer
+stacks: [vue]
+difficulty: medium
+budget_min_cents: 25000
+budget_max_cents: 45000
+deadline_days: 4
+persona: rushed
+
+title_template: "Vue 3 event page with countdown and RSVP for {event_name}"
+brief_template: |-
+  We are organising {event_name} at {venue} and need a one-page event site with a live countdown and an RSVP form. It has to be built with Vue 3, because that's what our team knows. We are short on time.
+
+  The page needs:
+  - the event name, date and place at the top, with a live countdown (days, hours, minutes and seconds) to the start;
+  - a short programme of the day, 5 or 6 lines;
+  - an RSVP form with three fields: name, email and number of guests (1 to 4). Our mailing tool imports answers by field name, so the inputs must be named exactly name, email and guests;
+  - after sending, show "Thanks! See you there." instead of the form.
+
+  For now the form doesn't need to send anything anywhere: we will connect it to the mailing tool ourselves. Most people will open the link from Instagram on their phones.
+placeholders:
+  event_name: ["the Riverside Night Market", "the Spring Makers Fair", "the Harbour Jazz Picnic", "the Old Town Food Festival"]
+  venue: ["the old tram depot", "Harbour Square", "the Elm Street garden", "the town hall courtyard"]
+
+gotchas:
+  - "The date is not confirmed yet: it will be a Saturday about six weeks from now, starting at 17:00. You expect the freelancer to use a placeholder date that is easy to change in one place."
+  - "When the countdown reaches zero it should say 'The event has started!' instead of showing zeros or negative numbers. You only think of this if asked what happens at the start time."
+  - "The programme lines are not ready and will come in a few days; placeholder lines are fine until then."
+  - "You have no hosting yet and want the cheapest option. Later you will point your own domain at it."
+
+checklist:
+  - id: site-loads
+    description: "The page opens without errors."
+    kind: auto
+    scenario: page_loads
+  - id: fits-phone-screen
+    description: "The layout fits a phone screen without scrolling sideways."
+    kind: auto
+    scenario: no_horizontal_scroll
+  - id: viewport-tag
+    description: "The page is set up for mobile browsers with a viewport meta tag."
+    kind: auto
+    scenario: has_viewport_meta
+  - id: rsvp-sends
+    description: "The RSVP form with the fields name, email and guests can be sent and then shows the thank-you message."
+    kind: auto
+    scenario: form_submits
+    args:
+      form_selector: "form"
+      values: "name=Test Guest;email=guest@example.com;guests=2"
+      success_text: "See you there"
+  - id: email-keyboard
+    description: "The email field is an email input, so phones show the right keyboard."
+    kind: auto
+    scenario: element_exists
+    args:
+      selector: 'form input[type="email" i]'
+  - id: live-countdown
+    description: "The countdown shows days, hours, minutes and seconds and ticks every second without a reload."
+    kind: ai
+  - id: date-in-one-place
+    description: "The event date is set in one obvious place, and the countdown handles the moment the event starts."
+    kind: ai
+  - id: bundled-questions
+    description: "Communication stayed short and focused: questions were bundled instead of sent one by one to a client in a hurry."
+    kind: ai

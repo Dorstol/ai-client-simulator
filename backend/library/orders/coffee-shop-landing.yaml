@@ -1,0 +1,72 @@
+slug: coffee-shop-landing
+specialty: web_developer
+stacks: [html, css, javascript]
+difficulty: easy
+budget_min_cents: 12000
+budget_max_cents: 22000
+deadline_days: 3
+persona: polite
+
+title_template: "One-page website for {cafe_name} coffee shop"
+brief_template: |-
+  We run {cafe_name}, a small coffee shop in {neighbourhood}, and we need a simple one-page website so people can find us. At the moment we only have an Instagram account, and customers keep asking for our hours and address.
+
+  The page should have:
+  - our name and a short welcome line at the top;
+  - a few drinks from our menu with prices (our best seller is the {signature_drink});
+  - our opening hours;
+  - the address, with a map or a link for directions;
+  - our phone number, which people should be able to tap to call us.
+
+  Most of our customers will open it on their phones, so it has to look good on a small screen. Nothing fancy: we would like it to feel warm and cosy, like the shop itself.
+placeholders:
+  cafe_name: ["Bean & Barrow", "Little Ember Coffee", "Northside Roasters", "The Copper Cup"]
+  neighbourhood: ["Riverside", "the Old Town", "the Market Quarter", "Elm Park"]
+  signature_drink: ["oat flat white", "honey cinnamon latte", "cold brew tonic", "cardamom cappuccino"]
+
+gotchas:
+  - "You have not sent the drinks list yet. If asked, the prices are: espresso $3.00, flat white $4.20, cappuccino $4.00, your best seller $5.00, tea $3.20, croissant $3.50."
+  - "Opening hours differ at the weekend: Monday to Friday 7:00-18:00, Saturday and Sunday 8:00-15:00, closed on public holidays."
+  - "You have no professional photos. You can send a few phone photos of the counter and the latte art if asked; otherwise you assume the freelancer will pick something suitable."
+  - "You have no domain or hosting and had not thought about it. You expect the freelancer to explain how the page gets online; a free host is fine for now."
+
+checklist:
+  - id: site-loads
+    description: "The page opens without errors."
+    kind: auto
+    scenario: page_loads
+  - id: fits-phone-screen
+    description: "The layout fits a phone screen without scrolling sideways."
+    kind: auto
+    scenario: no_horizontal_scroll
+  - id: viewport-tag
+    description: "The page is set up for mobile browsers with a viewport meta tag."
+    kind: auto
+    scenario: has_viewport_meta
+  - id: main-heading
+    description: "The page has a main heading (h1), such as the cafe name."
+    kind: auto
+    scenario: element_exists
+    args:
+      selector: "h1"
+  - id: tap-to-call
+    description: "The phone number is a tap-to-call link."
+    kind: auto
+    scenario: element_exists
+    args:
+      selector: 'a[href^="tel:"]'
+  - id: map-or-route
+    description: "The address comes with an embedded map or a link to directions."
+    kind: auto
+    scenario: element_exists
+    args:
+      selector: 'iframe[src*="map" i], a[href^="http"][href*="map" i]'
+  - id: warm-tone
+    description: "The copy and colours feel warm and cosy and suit a neighbourhood coffee shop."
+    kind: ai
+  - id: hours-readable
+    description: "Opening hours, including the different weekend hours, are easy to read at a glance."
+    kind: ai
+  - id: real-content
+    description: "Drinks, prices and photos are the client's real content or placeholders the client agreed to."
+    kind: ai

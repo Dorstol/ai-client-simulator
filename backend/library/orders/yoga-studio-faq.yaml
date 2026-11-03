@@ -1,0 +1,70 @@
+slug: yoga-studio-faq
+specialty: web_developer
+stacks: [html, css, javascript]
+difficulty: easy
+budget_min_cents: 8000
+budget_max_cents: 15000
+deadline_days: 3
+persona: polite
+
+title_template: "FAQ page for {studio} yoga studio"
+brief_template: |-
+  We run {studio}, a small yoga studio in {district}, and we would like a simple FAQ page to link to from Instagram. We answer the same questions every day by phone and in messages, and a page would save us a lot of time.
+
+  Each question should be listed, and its answer should open when you click the question and close again on a second click, so the page doesn't turn into a wall of text. Here are our questions and answers:
+
+  1. Do I need any experience? Not at all. Our Gentle Flow and Beginners classes are made for first-timers.
+  2. Do I need to bring my own mat? No, we have mats, blocks and blankets for everyone. You are welcome to bring your own.
+  3. How much does a class cost? A drop-in class is $15. A 10-class pass is $120 and is valid for three months.
+  4. What should I wear? Anything comfortable that lets you move. We practise barefoot.
+  5. Can I cancel a booking? Yes, up to 6 hours before the class starts.
+  6. Is there parking? There is free street parking after 6 pm and a paid car park two minutes away.
+
+  At the bottom, please add a small block with our address, our email and a button that opens our class schedule. It should feel calm and friendly and be easy to read on a phone.
+placeholders:
+  studio: ["Lotus Loft", "Breathe", "Sunrise Room", "Still Point"]
+  district: ["Greenwich", "the harbour district", "Northgate", "the university quarter"]
+
+gotchas:
+  - "The class schedule lives on a third-party booking site. You give the exact link only when asked, and you are not sure whether it should open in a new tab."
+  - "You expect to add and edit questions yourself later without a developer, so you would appreciate them being easy to change in one place. You only bring this up if asked about updates or maintenance."
+  - "Your brand colours are sage green (#7A9E7E) and cream. You mention them only if asked about colours or style."
+  - "Some Saturday classes are taught in Spanish and a few students have asked for the FAQ in Spanish. You are not sure it is worth it and would happily follow the freelancer's advice."
+
+checklist:
+  - id: site-loads
+    description: "The page opens without errors."
+    kind: auto
+    scenario: page_loads
+  - id: fits-phone-screen
+    description: "The layout fits a phone screen without scrolling sideways."
+    kind: auto
+    scenario: no_horizontal_scroll
+  - id: answer-opens
+    description: "Answers start collapsed, and clicking a question opens its answer."
+    kind: auto
+    scenario: click_changes_text
+    args:
+      selector: ':text("Do I need to bring my own mat")'
+      text: "we have mats, blocks and blankets"
+  - id: every-question
+    description: "All six questions from the brief are on the page."
+    kind: auto
+    scenario: page_has_text
+    args:
+      text: "Is there parking"
+  - id: email-link
+    description: "The studio email in the bottom block is a clickable mailto link."
+    kind: auto
+    scenario: element_exists
+    args:
+      selector: 'a[href^="mailto:"]'
+  - id: calm-tone
+    description: "The page feels calm and friendly and is easy to read on a phone."
+    kind: ai
+  - id: second-click-closes
+    description: "An open answer closes again on a second click, and it is obvious which questions can be opened."
+    kind: ai
+  - id: content-in-one-place
+    description: "Questions and answers are kept in one place, so the studio can add or change them without digging through the layout."
+    kind: ai

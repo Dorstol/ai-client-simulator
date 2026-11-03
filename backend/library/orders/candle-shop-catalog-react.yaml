@@ -1,0 +1,69 @@
+slug: candle-shop-catalog-react
+specialty: web_developer
+stacks: [react]
+difficulty: medium
+budget_min_cents: 35000
+budget_max_cents: 70000
+deadline_days: 5
+persona: haggler
+
+title_template: "React product catalog with cart for {shop} candles"
+brief_template: |-
+  I make handmade soy candles under the name {shop} and want a small online catalog with a cart, so customers can put an order together. I sell at markets in {city} and handle payments myself for now. It has to be built with React, because a friend who knows React will help me maintain it.
+
+  Products to start with:
+  - Lavender Field: $18
+  - Sea Salt & Sage: $20
+  - Cedarwood Cabin: $22
+  - Orange Blossom: $18
+  - Vanilla Bourbon: $24
+  - Fig & Black Pepper: $22
+
+  Each product card has a photo, the name, the price and an "Add to cart" button. In the header there should be a cart button that shows how many items are in the cart, like "Cart (2)". The cart lists the items with quantities you can change, the total, and a "Send order" button. For now, sending can just show a thank-you message.
+
+  It has to look lovely: my customers find me on Instagram, so phones come first.
+placeholders:
+  shop: ["Wick & Wild", "Ember Lane", "Hearth & Honey", "Moonwax"]
+  city: ["Portland", "Brighton", "Ghent", "Asheville"]
+
+gotchas:
+  - "You don't have product photos yet and will send phone photos in a few days. Placeholders are fine until then."
+  - "Shipping: orders under $40 pay $5 shipping, orders of $40 or more ship free. You forgot to put it in the brief."
+  - "You assumed the cart would survive a page reload, because customers browse from Instagram and come back later, but you only realise it when asked."
+  - "You expect Send order to notify you somehow but have no email service or backend. If asked, a simple solution is fine for now, for example an email with the order already written out."
+
+checklist:
+  - id: site-loads
+    description: "The page opens without errors."
+    kind: auto
+    scenario: page_loads
+  - id: fits-phone-screen
+    description: "The layout fits a phone screen without scrolling sideways."
+    kind: auto
+    scenario: no_horizontal_scroll
+  - id: viewport-tag
+    description: "The page is set up for mobile browsers with a viewport meta tag."
+    kind: auto
+    scenario: has_viewport_meta
+  - id: products-listed
+    description: "All products from the brief are in the catalog."
+    kind: auto
+    scenario: page_has_text
+    args:
+      text: "Fig & Black Pepper"
+  - id: cart-counter
+    description: "Adding a product updates the header cart button to Cart (1)."
+    kind: auto
+    scenario: click_changes_text
+    args:
+      selector: 'button:has-text("Add to cart"), [role="button"]:has-text("Add to cart")'
+      text: "Cart (1)"
+  - id: cart-adds-up
+    description: "Cart count, quantities and total always agree, including after changing quantities."
+    kind: ai
+  - id: lovely-on-phones
+    description: "Product cards look consistent and attractive on a phone, and adding to the cart gives clear feedback."
+    kind: ai
+  - id: price-defended
+    description: "The freelancer defended their price with clear reasons instead of dropping to the competitors' level."
+    kind: ai

@@ -1,0 +1,64 @@
+slug: photographer-portfolio
+specialty: web_developer
+stacks: [html, css, javascript]
+difficulty: easy
+budget_min_cents: 15000
+budget_max_cents: 30000
+deadline_days: 4
+persona: indecisive
+
+title_template: "Portfolio website for a {genre} photographer"
+brief_template: |-
+  I'm a {genre} photographer based in {city} and I need a portfolio website to send to potential clients instead of a Google Drive folder. To be honest, I'm not sure what it should look like. Something clean that lets the photos speak, I think.
+
+  I imagine something like:
+  - a gallery with my best shots (around 12 to 15 photos), maybe with a bigger view when you click one;
+  - a short "about me" section;
+  - a way to contact me: at least my email, ideally people can click it and write to me straight away;
+  - maybe my prices? Or maybe just "contact me for prices". I haven't decided.
+
+  It has to look good on phones, because that's where most people will open the link.
+placeholders:
+  genre: ["wedding", "family", "pet", "food"]
+  city: ["Bristol", "Porto", "Kraków", "Austin"]
+
+gotchas:
+  - "Your photos are full-size camera files of 8-12 MB each. You haven't thought about resizing them and would welcome advice."
+  - "You can't decide about prices. If the freelancer offers concrete options, you choose three packages with 'from' prices: Mini session from $150, Standard from $300, Full day from $650."
+  - "You have no logo and no brand colours. You like black and white with one accent colour, but only say so when asked about the look."
+  - "Many of your clients are tourists, so you might want a second language later. English only is fine for now if the freelancer asks."
+
+checklist:
+  - id: site-loads
+    description: "The page opens without errors."
+    kind: auto
+    scenario: page_loads
+  - id: fits-phone-screen
+    description: "The layout fits a phone screen without scrolling sideways."
+    kind: auto
+    scenario: no_horizontal_scroll
+  - id: viewport-tag
+    description: "The page is set up for mobile browsers with a viewport meta tag."
+    kind: auto
+    scenario: has_viewport_meta
+  - id: gallery-size
+    description: "The gallery shows at least ten photos."
+    kind: auto
+    scenario: element_exists
+    args:
+      selector: ":nth-match(img, 10)"
+  - id: email-link
+    description: "The email address is a clickable mailto link."
+    kind: auto
+    scenario: element_exists
+    args:
+      selector: 'a[href^="mailto:"]'
+  - id: photos-first
+    description: "The design is clean and puts the photos first; text does not compete with them."
+    kind: ai
+  - id: web-sized-photos
+    description: "Photos are resized and compressed for the web instead of being full camera files."
+    kind: ai
+  - id: decisions-pinned
+    description: "Open questions (prices, look and feel) were turned into concrete options and settled with the client before building."
+    kind: ai

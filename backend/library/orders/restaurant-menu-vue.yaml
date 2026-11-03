@@ -1,0 +1,72 @@
+slug: restaurant-menu-vue
+specialty: web_developer
+stacks: [vue]
+difficulty: medium
+budget_min_cents: 30000
+budget_max_cents: 55000
+deadline_days: 5
+persona: changes_requirements
+
+title_template: "Vue 3 menu with dish filters for {restaurant}"
+brief_template: |-
+  {restaurant} is a family restaurant, and we want an online menu that guests can filter by dish type. It has to be built with Vue 3: the agency that looks after our main website works with Vue and will maintain it later.
+
+  The menu has four sections: Starters, Mains, Desserts and Drinks. Each dish shows its name, a one-line description, the price and small labels such as Vegetarian or Spicy. Above the menu there should be filter buttons: All, Vegetarian and Spicy. All dishes are shown when the page opens, and pressing a filter shows only the matching dishes.
+
+  The dishes we are sure about:
+  - Starters: Lentil soup (vegetarian) $7, Spicy chicken wings (spicy) $9, Halloumi fries (vegetarian) $8
+  - Mains: Lamb kofta with rice $18, Mushroom risotto (vegetarian) $16, Chilli prawn linguine (spicy) $19, Grilled sea bass $21
+  - Desserts: Baklava (vegetarian) $6, Chocolate fondant (vegetarian) $7
+  - Drinks: Fresh lemonade $4, Mint tea $3
+
+  Please keep all the dish data in one place so dishes can be added later. It must work well on phones: most guests will scan a QR code at the table.
+placeholders:
+  restaurant: ["Olive & Thyme", "The Copper Pot", "Saffron Street Kitchen", "Little Lisbon"]
+
+gotchas:
+  - "None of the dishes has a description yet. If asked, you would like the freelancer to draft short ones for you to approve."
+  - "Guests often ask about allergens. You would like a line under the menu saying 'Please tell your server about any allergies.' You mention it only if asked about allergens or extra notes."
+  - "Your agency will host the menu, so you need the source code handed over as a GitHub repository. You only say so when asked about delivery or hosting."
+  - "Many guests are tourists. You might want a Portuguese version later; for now English is enough, but adding a second language should not be hard."
+change_request: "Hi again! My business partner looked at the plan and thinks we also need a Gluten-free filter. The gluten-free dishes are Lentil soup, Mushroom risotto, Grilled sea bass, Fresh lemonade and Mint tea. Could you add it? Hopefully it still fits into the same price and deadline."
+
+checklist:
+  - id: site-loads
+    description: "The page opens without errors."
+    kind: auto
+    scenario: page_loads
+  - id: fits-phone-screen
+    description: "The layout fits a phone screen without scrolling sideways."
+    kind: auto
+    scenario: no_horizontal_scroll
+  - id: dishes-listed
+    description: "The dishes from the brief are on the menu."
+    kind: auto
+    scenario: page_has_text
+    args:
+      text: "Chilli prawn linguine"
+  - id: vegetarian-filter
+    description: "Pressing the Vegetarian filter removes the dishes that are not vegetarian."
+    kind: auto
+    scenario: click_changes_text
+    args:
+      selector: 'button:has-text("Vegetarian"), [role="button"]:has-text("Vegetarian")'
+      text: "Lamb kofta"
+      state: "hidden"
+  - id: spicy-filter
+    description: "Pressing the Spicy filter removes the dishes that are not spicy."
+    kind: auto
+    scenario: click_changes_text
+    args:
+      selector: 'button:has-text("Spicy"), [role="button"]:has-text("Spicy")'
+      text: "Mushroom risotto"
+      state: "hidden"
+  - id: data-in-one-place
+    description: "Dishes live in one data structure the agency can extend, not hard-coded into the template."
+    kind: ai
+  - id: active-filter-visible
+    description: "It is obvious which filter is active, and filtering feels instant."
+    kind: ai
+  - id: change-handled
+    description: "The mid-project request for an extra filter was handled professionally: scope, price or deadline were discussed before agreeing."
+    kind: ai

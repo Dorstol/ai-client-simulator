@@ -1,0 +1,66 @@
+slug: barbershop-booking-page
+specialty: web_developer
+stacks: [html, css, javascript]
+difficulty: easy
+budget_min_cents: 10000
+budget_max_cents: 18000
+deadline_days: 2
+persona: rushed
+
+title_template: "Booking page for {shop_name} barbershop"
+brief_template: |-
+  We are {shop_name}, a barbershop on {street}, and we need a one-page site where clients can request an appointment. There are three of us and the phone rings all day, so we want people to send a booking request online instead.
+
+  What we need:
+  - our services with prices: haircut $25, skin fade $30, beard trim $15, haircut + beard $35;
+  - a short block about the three barbers;
+  - a booking form: name, phone number, which service they want, and the preferred date and time;
+  - after sending, a message on the page saying we will call back to confirm.
+
+  No online payment and no real calendar for now, just the request. Our clients book from their phones, so it must work well there. We need it fast.
+placeholders:
+  shop_name: ["Sharp & Co", "The Fade Room", "Kings Cut", "Northline Barbers"]
+  street: ["Station Road", "Mill Street", "Harbour Lane", "Queen's Parade"]
+
+gotchas:
+  - "You never said where booking requests should go. If asked, you want them by email; you have no email service set up, so any simple solution the freelancer suggests is fine."
+  - "The shop is open Tuesday to Saturday, 10:00-20:00, and closed on Sunday and Monday. You only mention it if asked about dates, times or opening hours."
+  - "You forgot the kids' haircut (under 12) for $18."
+  - "Only two of the three barbers have photos. The third, Marco, does not want his photo online, so his card needs a drawing or just his name."
+
+checklist:
+  - id: site-loads
+    description: "The page opens without errors."
+    kind: auto
+    scenario: page_loads
+  - id: fits-phone-screen
+    description: "The layout fits a phone screen without scrolling sideways."
+    kind: auto
+    scenario: no_horizontal_scroll
+  - id: services-listed
+    description: "The services from the brief are listed with their prices."
+    kind: auto
+    scenario: page_has_text
+    args:
+      text: "skin fade"
+  - id: phone-keypad
+    description: "The phone field is a telephone input, so phones open the number keypad."
+    kind: auto
+    scenario: element_exists
+    args:
+      selector: 'form input[type="tel" i]'
+  - id: service-picker
+    description: "Clients pick the service from a list or options instead of typing it."
+    kind: auto
+    scenario: element_exists
+    args:
+      selector: 'form select, form input[type="radio" i]'
+  - id: quick-form
+    description: "The booking form is short, clearly labelled and quick to fill in on a phone."
+    kind: ai
+  - id: clear-confirmation
+    description: "After sending, the confirmation says clearly that the shop will call back to confirm."
+    kind: ai
+  - id: to-the-point
+    description: "Communication was short and to the point, and the deadline was agreed without a long back-and-forth."
+    kind: ai

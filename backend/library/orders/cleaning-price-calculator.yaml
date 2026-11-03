@@ -1,0 +1,67 @@
+slug: cleaning-price-calculator
+specialty: web_developer
+stacks: [html, css, javascript]
+difficulty: easy
+budget_min_cents: 10000
+budget_max_cents: 20000
+deadline_days: 3
+persona: haggler
+
+title_template: "Price calculator page for {company} home cleaning"
+brief_template: |-
+  We are {company}, a small home-cleaning company, and we want a price calculator page so people can see what a cleaning costs before calling us. We get far too many calls just asking for a price.
+
+  How our prices work:
+  - the base price is $40;
+  - each bedroom adds $20 and each bathroom adds $15;
+  - extras: inside the oven +$25, inside the fridge +$20, interior windows +$30;
+  - weekly cleaning gets 10% off.
+
+  The visitor chooses the number of bedrooms (1 to 5) and bathrooms (1 to 3), ticks any extras, picks one-off or weekly cleaning, and then presses a "Show my price" button to see the estimated price. We don't want the price jumping around while they are still choosing. When the page opens, 2 bedrooms, 1 bathroom, no extras and one-off cleaning should already be selected.
+
+  Under the price, add a call to action with our phone number so people can call us straight away. It should look clean and trustworthy and work well on a phone.
+placeholders:
+  company: ["SparkleNest", "FreshStart", "Tidy Bee", "Clean Slate"]
+
+gotchas:
+  - "The 10% weekly discount applies only to the base price and the rooms, not to the extras. You forgot to say so in the brief."
+  - "Prices are estimates: homes over 150 square metres or very dirty homes are quoted after a call. You would like a short note saying the final price is confirmed by phone, but you only mention it if asked."
+  - "You already have a website on a site builder and assumed the calculator could be pasted into it. You don't know whether that is possible; a separate page you can link to is fine."
+
+checklist:
+  - id: site-loads
+    description: "The page opens without errors."
+    kind: auto
+    scenario: page_loads
+  - id: fits-phone-screen
+    description: "The layout fits a phone screen without scrolling sideways."
+    kind: auto
+    scenario: no_horizontal_scroll
+  - id: default-estimate
+    description: "With the default selection (2 bedrooms, 1 bathroom, no extras, one-off), pressing Show my price reveals $95."
+    kind: auto
+    scenario: click_changes_text
+    args:
+      selector: 'button:has-text("Show my price"), a:has-text("Show my price"), [role="button"]:has-text("Show my price"), input[value*="show my price" i]'
+      text: "$95"
+  - id: tickable-extras
+    description: "Extras are checkboxes that can be ticked independently."
+    kind: auto
+    scenario: element_exists
+    args:
+      selector: 'input[type="checkbox" i]'
+  - id: tap-to-call
+    description: "The phone number under the price is a tap-to-call link."
+    kind: auto
+    scenario: element_exists
+    args:
+      selector: 'a[href^="tel:"]'
+  - id: price-math
+    description: "Every combination follows the price rules from the brief, including the weekly discount rule as agreed with the client."
+    kind: ai
+  - id: trustworthy-look
+    description: "The page looks clean and trustworthy, and the result is clearly labelled as an estimate."
+    kind: ai
+  - id: price-defended
+    description: "The freelancer defended their own price with clear reasons instead of matching the cheapest competitor."
+    kind: ai
