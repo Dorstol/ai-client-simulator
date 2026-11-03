@@ -1,9 +1,12 @@
 <script setup lang="ts">
+// Defaults to the generic "simulated" tag; callers may name what is simulated more precisely.
+const props = defineProps<{ label?: string; hint?: string }>()
+
 const { t } = useI18n()
 </script>
 
 <template>
-  <span class="sim-tag" :title="t('sim.hint')">{{ t('sim.label') }}</span>
+  <span class="sim-tag" :title="props.hint ?? t('sim.hint')">{{ props.label ?? t('sim.label') }}</span>
 </template>
 
 <style scoped>

@@ -66,6 +66,27 @@ describe('ResultPanel', () => {
     expect(server.gets).toBe(1)
   })
 
+  it('points a reviewed order to the portfolio', async () => {
+    const panel = await mountResult(order({ status: 'reviewed', ...DELIVERED }))
+    await vi.waitFor(() => expect(panel.find('.result__total').exists()).toBe(true))
+
+    const link = panel.get('.result__portfolio')
+    expect(link.attributes('href')).toBe('/en/portfolio')
+    expect(link.text()).toBe('See it in your portfolio')
+  })
+
+  it.each([
+    ['failed', { fail_reason: 'stack_mismatch' }],
+    ['delivered', {}],
+    ['expired', {}],
+  ] as const)('does not point a %s order to the portfolio', async (status, extra) => {
+    server.review = () => json(200, review({ total: 0, fail_reason: 'stack_mismatch' }))
+    const panel = await mountResult(order({ status, ...DELIVERED, ...extra }))
+    await vi.waitFor(() => expect(panel.find('.result__status').exists()).toBe(false))
+
+    expect(panel.find('.result__portfolio').exists()).toBe(false)
+  })
+
   it('explains a stack mismatch next to the review', async () => {
     server.review = () =>
       json(200, review({ total: 0, fail_reason: 'stack_mismatch', strengths: [], gaps: ['Built with React'] }))

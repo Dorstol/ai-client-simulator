@@ -168,6 +168,15 @@ onBeforeUnmount(() => {
           </span>
         </p>
       </section>
+
+      <!-- Only a reviewed order becomes a portfolio case (backend `create_from_review`). -->
+      <NuxtLinkLocale
+        v-if="order.status === 'reviewed'"
+        to="/portfolio"
+        class="button button--quiet result__portfolio"
+      >
+        {{ t('order.result.portfolioLink') }}
+      </NuxtLinkLocale>
     </template>
   </section>
 </template>
@@ -322,5 +331,9 @@ onBeforeUnmount(() => {
 .result__signature {
   color: var(--ink-soft);
   font-size: var(--fs-14);
+}
+
+.result__portfolio {
+  justify-self: start;
 }
 </style>

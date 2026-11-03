@@ -90,6 +90,14 @@ List view (default): a dense ledger of rows separated by 1 px hairlines.
 - **Countdown.** Carbon top rule while time is left, `--hard` once overdue ("Late by"). Figures are tabular, so the ticking clock never jitters.
 - **Result.** Score out of 100 and three bars (checklist /50, communication /30, deadline /20). The client's review sits in the dashed sim box, since the client is simulated.
 
+### Portfolio (Task 17)
+
+- **Case sheet** (`portfolio/CaseCard`). A filed case: a 3 px carbon top rule (graded real work), the "Simulated project" tag in the dashed sim frame, the title (display face, 24 to 36 px), the brief summary, then the facts line (agreed price, delivered site, review date) under a hairline. From 48rem the grade sits in a 15rem right-hand column behind a hairline: the total out of 100 in carbon figures, then checklist /50, communication /30 and deadline /20 with 4 px bars. The client's review sits in the dashed sim box, since the client is simulated.
+- **Delivered site.** Linked only when it parses as http(s) (`rel="noopener noreferrer nofollow"`, new tab); anything else is shown as plain text.
+- **Visibility switch** (owner view only). A paper switch: a 46 x 28 px control with the 6 px control radius, carbon when on. It shows the requested state at once, stays disabled while saving and falls back on failure, with the error under it.
+- **Owner page** `/{locale}/portfolio`: title, then the "Public page" panel (a carbon left edge once the page is open, with the address, Copy link and "Published: n of m"), then the case sheets. Empty state: an empty case folder with a call to the feed.
+- **Public page** `/{locale}/p/{slug}`: a 48 to 72 px title, then the simulator notice in the dashed sim box at 18 px (the one statement every visitor reads before the cases), then the case sheets without owner controls, and a quiet invite to try the simulator. Rendered on the server; not-found answers 404 with `noindex`.
+
 ## Motion
 
 - **One orchestrated moment:** on the login page the sample order slip prints out of a dispatch slot (720 ms, `--ease-out`). When it lands, the deadline starts ticking. Nothing else moves on its own.
@@ -111,7 +119,9 @@ List view (default): a dense ledger of rows separated by 1 px hairlines.
 - `order/ContractCard`: price, deadline and scope, with Confirm enabled only for an agreed order with all three terms.
 - `order/Countdown`: time to `deadline_at`; overdue strictly after it.
 - `order/DeliverForm`: site URL, optional GitHub repository and declared stack, with API errors placed next to their field.
-- `order/ResultPanel`: under review, the score and the client's review, or why the order failed or expired.
+- `order/ResultPanel`: under review, the score and the client's review, or why the order failed or expired. A reviewed order links to the portfolio.
+- `SimTag` takes an optional `label` and `hint` for a more precise name ("Simulated project").
+- `portfolio/CaseCard`: one case, in the public view or, with `owner`, with the visibility switch and the link to its order.
 
 ## Copy
 

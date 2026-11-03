@@ -15,7 +15,8 @@
     "account": "Sesión iniciada como {name}",
     "main": "Principal",
     "feed": "Pedidos",
-    "profile": "Perfil"
+    "profile": "Perfil",
+    "portfolio": "Portafolio"
   },
   "sim": {
     "label": "simulado",
@@ -360,7 +361,79 @@
         "stack_mismatch": "El stack entregado no coincide con lo que pidió el cliente, así que el pedido falló.",
         "expired": "El plazo y su período de gracia terminaron sin una entrega.",
         "unknown": "Este pedido falló."
+      },
+      "portfolioLink": "Verlo en tu portafolio"
+    }
+  },
+  "portfolio": {
+    "metaTitle": "Portafolio",
+    "title": "Tu portafolio",
+    "lead": "Cada pedido evaluado se convierte aquí en un caso. Publica los que quieras mostrar a quienes contratan.",
+    "loading": "Cargando tu portafolio…",
+    "loadError": "No se pudo cargar tu portafolio. Revisa tu conexión e inténtalo de nuevo.",
+    "retry": "Intentar de nuevo",
+    "cases": "Casos",
+    "empty": {
+      "title": "Aún no hay casos",
+      "body": "Un caso aparece aquí unos minutos después de que el cliente evalúe un pedido entregado. Toma un pedido y llévalo hasta el final.",
+      "cta": "Buscar un pedido"
+    },
+    "share": {
+      "title": "Página pública",
+      "live": "Tu página pública está abierta. Quien tenga la dirección ve los casos que publiques, sin iniciar sesión.",
+      "off": "Tu página pública se abre cuando publicas tu primer caso.",
+      "count": "Publicados: {count} de {total}",
+      "none": "No hay ningún caso publicado, así que la página no muestra nada.",
+      "copy": "Copiar enlace",
+      "copied": "Enlace copiado",
+      "copyError": "No se pudo copiar. Selecciona la dirección y cópiala a mano."
+    },
+    "case": {
+      "simulated": "Proyecto simulado",
+      "simulatedHint": "Hecho en el simulador: la plataforma generó al cliente y a la competencia.",
+      "price": "Precio acordado",
+      "site": "Sitio entregado",
+      "reviewed": "Evaluado",
+      "score": "Puntuación",
+      "review": "Reseña del cliente",
+      "openOrder": "Abrir el pedido",
+      "visibility": "Mostrar en mi página pública",
+      "publicHint": "Visible en tu página pública.",
+      "privateHint": "Solo tú ves este caso.",
+      "saving": "Guardando…",
+      "error": {
+        "notFound": "Este caso ya no está en tu portafolio. La lista se ha recargado.",
+        "network": "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.",
+        "generic": "No se pudo cambiar quién ve este caso. Inténtalo de nuevo."
       }
+    }
+  },
+  "publicPortfolio": {
+    "metaTitle": "Portafolio de práctica",
+    "metaDescription": "{count} proyecto de práctica con puntuación y reseña del cliente, hecho en Simulador de freelance. Los clientes son simulados. | {count} proyectos de práctica con puntuaciones y reseñas de clientes, hechos en Simulador de freelance. Los clientes son simulados.",
+    "metaDescriptionEmpty": "Un portafolio de práctica de Simulador de freelance. Todavía no hay proyectos publicados.",
+    "title": "Portafolio de práctica",
+    "lead": "Pedidos freelance de principio a fin: condiciones acordadas con el cliente, un sitio funcional entregado en un plazo real y evaluado.",
+    "notice": "Estos proyectos se hicieron en un simulador. Los clientes y los competidores son simulados; el trabajo y los plazos fueron reales.",
+    "count": "{count} proyecto | {count} proyectos",
+    "loading": "Cargando el portafolio…",
+    "empty": {
+      "title": "Aún no hay nada publicado",
+      "body": "Quien administra esta página todavía no ha publicado proyectos."
+    },
+    "notFound": {
+      "title": "Portafolio no encontrado",
+      "body": "Esta página no existe o se hizo privada.",
+      "cta": "Ir a Simulador de freelance"
+    },
+    "error": {
+      "title": "No se pudo cargar este portafolio",
+      "body": "Revisa tu conexión e inténtalo de nuevo.",
+      "retry": "Intentar de nuevo"
+    },
+    "invite": {
+      "body": "¿Quieres un portafolio así? Toma pedidos simulados y entrega trabajo real.",
+      "cta": "Probar Simulador de freelance"
     }
   }
 }

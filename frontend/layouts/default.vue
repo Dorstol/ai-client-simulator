@@ -30,6 +30,9 @@ useSeoMeta({ description: () => t('app.metaDescription') })
         <ClientOnly>
           <nav v-if="isAuthenticated" class="mainnav" :aria-label="t('nav.main')">
             <NuxtLinkLocale to="/feed" class="mainnav__link">{{ t('nav.feed') }}</NuxtLinkLocale>
+            <NuxtLinkLocale to="/portfolio" class="mainnav__link">
+              {{ t('nav.portfolio') }}
+            </NuxtLinkLocale>
             <NuxtLinkLocale to="/profile" class="mainnav__link">
               {{ t('nav.profile') }}
             </NuxtLinkLocale>

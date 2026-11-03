@@ -16,14 +16,18 @@ afterEach(() => {
 })
 
 describe('default layout navigation', () => {
-  it('links a signed-in user to the localized feed and profile', async () => {
+  it('links a signed-in user to the localized feed, portfolio and profile', async () => {
     useState('auth:user').value = USER
     const layout = await mountSuspended(DefaultLayout, { route: '/ru/feed' })
 
     await vi.waitFor(() => expect(layout.find('nav.mainnav').exists()).toBe(true))
     const links = layout.findAll('nav.mainnav a')
-    expect(links.map((link) => link.attributes('href'))).toEqual(['/ru/feed', '/ru/profile'])
-    expect(links.map((link) => link.text())).toEqual(['Заказы', 'Профиль'])
+    expect(links.map((link) => link.attributes('href'))).toEqual([
+      '/ru/feed',
+      '/ru/portfolio',
+      '/ru/profile',
+    ])
+    expect(links.map((link) => link.text())).toEqual(['Заказы', 'Портфолио', 'Профиль'])
   })
 
   it('shows no app navigation to a guest', async () => {
