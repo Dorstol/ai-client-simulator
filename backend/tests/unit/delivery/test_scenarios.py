@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import AsyncIterator
 
 import pytest
 from playwright.async_api import Browser, Page, Route, async_playwright
+from src.modules.delivery import scenarios
+from src.modules.delivery.checker_protocol import STEP_SECONDS
 from src.modules.delivery.scenarios import (
     MAX_ATTRIBUTE_CHARS,
     MAX_PAGE_TEXT_CHARS,
     MOBILE_VIEWPORT,
+    REVEAL_TIMEOUT_SECONDS,
     SCENARIOS,
+    SHOWN_CHECK_MS,
     Scenario,
     click_changes_text,
     element_exists,
@@ -47,6 +52,12 @@ async def page(browser: Browser) -> AsyncIterator[Page]:
     opened.set_default_timeout(1500)
     yield opened
     await context.close()
+
+
+@pytest.fixture
+def quick_reveal(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Failing paths wait out the whole reveal timeout; keep them short in tests.
+    monkeypatch.setattr(scenarios, "REVEAL_TIMEOUT_SECONDS", 0.6)
 
 
 async def serve(page: Page, status: int, body: str) -> None:
@@ -557,6 +568,30 @@ async def test_no_horizontal_scroll_reloads_so_scripts_lay_out_for_the_phone(pag
     assert result.passed, result.evidence
 
 
+async def test_no_horizontal_scroll_waits_for_the_network_to_settle(page: Page) -> None:
+    # The layout widens only once a late request finishes, after the load event.
+    body = phone_page(
+        "",
+        '<div id="box">x</div><script>fetch("/layout").then(() => {'
+        'document.getElementById("box").style.width = "1200px"; });</script>',
+    )
+
+    async def handle(route: Route) -> None:
+        if route.request.url.endswith("/layout"):
+            await asyncio.sleep(0.3)
+            await route.fulfill(status=200, content_type="application/json", body="{}")
+        else:
+            await route.fulfill(status=200, content_type="text/html", body=body)
+
+    await page.route(f"{FIXTURE_URL}**", handle)
+    await page.goto(FIXTURE_URL)
+
+    result = await no_horizontal_scroll(page, {})
+
+    assert not result.passed
+    assert "scrolls sideways" in result.evidence
+
+
 async def test_no_horizontal_scroll_needs_a_loaded_page(page: Page) -> None:
     result = await no_horizontal_scroll(page, {})
 
@@ -647,7 +682,9 @@ async def test_click_changes_text_fails_when_the_answer_is_shown_before_the_clic
     assert "already shown" in result.evidence
 
 
-async def test_click_changes_text_fails_when_a_clipped_answer_never_opens(page: Page) -> None:
+async def test_click_changes_text_fails_when_a_clipped_answer_never_opens(
+    page: Page, quick_reveal: None
+) -> None:
     await page.set_content(ACCORDION.replace("SCRIPT", ""))
 
     result = await click_changes_text(
@@ -670,7 +707,9 @@ async def test_click_changes_text_hides_text_with_the_first_visible_match(page: 
     assert await page.get_by_text("Mushroom risotto").is_visible()
 
 
-async def test_click_changes_text_fails_when_hidden_text_stays_visible(page: Page) -> None:
+async def test_click_changes_text_fails_when_hidden_text_stays_visible(
+    page: Page, quick_reveal: None
+) -> None:
     await page.set_content(MENU.replace("SCRIPT", ""))
 
     result = await click_changes_text(
@@ -721,3 +760,158 @@ async def test_click_changes_text_rejects_bad_arguments(
 
     assert not result.passed
     assert result.evidence == f"invalid argument: {name}"
+
+
+def test_click_changes_text_waits_fit_inside_one_check_step() -> None:
+    # Otherwise the step timeout fires first and hides the scenario's own failure message.
+    assert SHOWN_CHECK_MS / 1000 + REVEAL_TIMEOUT_SECONDS < STEP_SECONDS
+
+
+CART_DRAWER = """<!doctype html><html><head><style>
+.backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 10; }
+.drawer { position: fixed; top: 0; right: 0; width: 300px; height: 100%; z-index: 11; }
+</style></head><body>
+<header><button id="cart">Cart (0)</button></header>
+<div class="card"><h2>Lavender Field</h2><button class="add">Add to cart</button></div>
+<script>
+let count = 0;
+document.querySelector(".add").addEventListener("click", () => {
+  count += 1;
+  document.getElementById("cart").textContent = "Cart (" + count + ")";
+  const backdrop = document.createElement("div");
+  backdrop.className = "backdrop";
+  const drawer = document.createElement("aside");
+  drawer.className = "drawer";
+  drawer.textContent = "Your cart";
+  document.body.append(backdrop, drawer);
+});
+</script></body></html>"""
+
+
+async def test_click_changes_text_counts_text_under_an_overlay_as_shown(page: Page) -> None:
+    await page.set_content(CART_DRAWER)
+
+    result = await click_changes_text(
+        page, {"selector": 'button:has-text("Add to cart")', "text": "Cart (1)"}
+    )
+
+    assert result.passed, result.evidence
+
+
+async def test_click_changes_text_ignores_pointer_events_on_the_revealed_text(
+    page: Page,
+) -> None:
+    await page.set_content(
+        '<body><button id="q">Do I need a mat?</button>'
+        '<p id="a" hidden style="pointer-events: none">No, we have mats.</p>'
+        "<script>document.getElementById('q').addEventListener('click', () => {"
+        "document.getElementById('a').hidden = false; });</script></body>"
+    )
+
+    result = await click_changes_text(page, {"selector": "#q", "text": "we have mats"})
+
+    assert result.passed, result.evidence
+
+
+@pytest.mark.parametrize(
+    "hide",
+    [
+        'item.style.opacity = "0";',
+        'item.style.maxHeight = "0"; item.style.overflow = "hidden";',
+        'item.style.visibility = "hidden";',
+    ],
+)
+async def test_click_changes_text_treats_faded_or_collapsed_items_as_hidden(
+    page: Page, hide: str
+) -> None:
+    await page.set_content(
+        '<body><button type="button" id="veg">Vegetarian</button><ul>'
+        '<li data-veg="no"><span>Lamb kofta</span></li>'
+        '<li data-veg="yes"><span>Mushroom risotto</span></li></ul><script>'
+        "document.getElementById('veg').addEventListener('click', () => {"
+        "for (const item of document.querySelectorAll('li[data-veg=no]')) {" + hide + "}"
+        "});</script></body>"
+    )
+
+    result = await click_changes_text(
+        page, {"selector": "#veg", "text": "lamb kofta", "state": "hidden"}
+    )
+
+    assert result.passed, result.evidence
+
+
+async def test_click_changes_text_ignores_text_that_exists_only_in_scripts(
+    page: Page, quick_reveal: None
+) -> None:
+    await page.set_content(
+        '<body><button id="q">Open</button><div id="out"></div><script>'
+        "const answer = 'we have mats, blocks and blankets';"
+        "document.getElementById('q').addEventListener('click', () => {});</script></body>"
+    )
+
+    result = await click_changes_text(page, {"selector": "#q", "text": "we have mats"})
+
+    assert not result.passed
+    assert result.evidence == "the text did not appear after the click"
+
+
+async def test_click_changes_text_ignores_tampered_page_builtins(page: Page) -> None:
+    await page.set_content(
+        '<body><button id="q">Do I need a mat?</button><p id="a" hidden>No, we have mats.</p>'
+        "<script>const big = 'x'.repeat(30000000);"
+        "document.getElementById('q').addEventListener('click', () => {"
+        "document.getElementById('a').hidden = false;"
+        "Element.prototype.checkVisibility = () => { throw new Error(big); };"
+        "Element.prototype.getBoundingClientRect = () => ({ left: big });"
+        "window.getComputedStyle = () => big;"
+        "Object.defineProperty(Node.prototype, 'textContent', { get() { return big; } });"
+        "String.prototype.includes = () => big;"
+        "});</script></body>"
+    )
+    before = peak_rss_bytes()
+
+    result = await click_changes_text(page, {"selector": "#q", "text": "we have mats"})
+
+    assert peak_rss_bytes() - before < RSS_GROWTH_LIMIT_BYTES
+    assert result.passed, result.evidence
+
+
+@pytest.fixture
+def small_text_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scenarios, "MAX_TEXT_SCAN_CHARS", 10_000)
+
+
+REVEAL_WITH_BUNDLE = (
+    '<body><button id="q">Do I need a mat?</button><p id="a" hidden>No, we have mats.</p>'
+    "<script>document.getElementById('q').addEventListener('click', () => {"
+    "document.getElementById('a').hidden = false; });"
+    "const bundle = document.createElement('script');"
+    "bundle.textContent = '/*' + 'x'.repeat(20000) + '*/';"
+    "document.body.append(bundle);</script></body>"
+)
+
+
+async def test_click_changes_text_does_not_spend_its_text_budget_on_scripts(
+    page: Page, small_text_budget: None
+) -> None:
+    await page.set_content(REVEAL_WITH_BUNDLE)
+
+    result = await click_changes_text(page, {"selector": "#q", "text": "we have mats"})
+
+    assert result.passed, result.evidence
+
+
+async def test_click_changes_text_gives_up_on_text_beyond_its_budget(
+    page: Page, small_text_budget: None
+) -> None:
+    await page.set_content(
+        '<body><button id="q">Filter</button><p>Lamb kofta</p>'
+        "<p>" + "filler " * 3000 + "</p></body>"
+    )
+
+    result = await click_changes_text(
+        page, {"selector": "#q", "text": "lamb kofta", "state": "hidden"}
+    )
+
+    assert not result.passed
+    assert result.evidence == "could not read the page text"

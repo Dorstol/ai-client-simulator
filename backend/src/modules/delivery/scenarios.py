@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import re
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol, cast
@@ -34,6 +36,12 @@ MOBILE_VIEWPORT: ViewportSize = {"width": 375, "height": 812}
 OVERFLOW_TOLERANCE_PX = 1
 CLICK_STATES = frozenset({"visible", "hidden"})
 SHOWN_CHECK_MS = 1000
+# Explicit and below the 10 s step, so a failed reveal reports its own reason.
+REVEAL_TIMEOUT_SECONDS = 5.0
+REVEAL_POLL_SECONDS = 0.2
+# Bounds the text the reveal script reads per call; nested matches read their text again.
+MAX_TEXT_SCAN_CHARS = 4_000_000
+SETTLE_MILLISECONDS = 2000
 # Playwright evaluates _react and _vue selectors in the page's own JS world; every other engine
 # runs in its isolated utility world, out of reach of page scripts.
 PAGE_WORLD_ENGINES = re.compile(r"_(?:react|vue)\s*=")
@@ -99,6 +107,77 @@ HORIZONTAL_OVERFLOW_SCRIPT = """function (tolerance) {
     const root = document.scrollingElement || document.documentElement;
     if (!root) return -1;
     return root.scrollWidth <= root.clientWidth + tolerance ? 1 : 0;
+  } catch (error) {
+    return -2;
+  }
+}"""
+# Shown means rendered and not clipped away: no display: none, visibility: hidden or opacity: 0
+# on the element or its ancestors, and some area left inside every overflow: hidden/clip
+# ancestor (a collapsed accordion leaves none). Hit-testing is deliberately absent, so overlays
+# such as a cart drawer's backdrop and pointer-events: none do not hide text.
+TEXT_SHOWN_SCRIPT = """function (wanted, budget) {
+  try {
+    const body = document.body;
+    if (!body) return -1;
+    const skipped = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT"]);
+    const normalize = (value) => value.replace(/\\s+/g, " ").trim().toLowerCase();
+    const target = normalize(wanted);
+    let spent = 0;
+    const contains = (text) => {
+      spent += text.length;
+      if (spent > budget) throw new Error("text budget exceeded");
+      return normalize(text).includes(target);
+    };
+    const holds = (element) => !skipped.has(element.tagName) && contains(element.textContent || "");
+    const ownText = (element) => {
+      let text = "";
+      for (const node of element.childNodes) {
+        if (node.nodeType === Node.TEXT_NODE) text += node.data;
+        else if (node.nodeType === Node.ELEMENT_NODE && !skipped.has(node.tagName)) {
+          text += node.textContent || "";
+        }
+      }
+      return text;
+    };
+    const clips = (overflow) => overflow === "hidden" || overflow === "clip";
+    const shown = (element) => {
+      if (!element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+      const rect = element.getBoundingClientRect();
+      let { left, top, right, bottom } = rect;
+      if (right - left < 2 || bottom - top < 2) return false;
+      let fixed = false;
+      for (let node = element; node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (node !== element) {
+          const box = node.getBoundingClientRect();
+          const x = box.left + node.clientLeft;
+          const y = box.top + node.clientTop;
+          if (clips(style.overflowX)) {
+            left = Math.max(left, x);
+            right = Math.min(right, x + node.clientWidth);
+          }
+          if (clips(style.overflowY)) {
+            top = Math.max(top, y);
+            bottom = Math.min(bottom, y + node.clientHeight);
+          }
+          if (right - left < 1 || bottom - top < 1) return false;
+        }
+        if (style.position === "fixed") {
+          fixed = true;
+          break;
+        }
+      }
+      if (fixed) return right > 0 && bottom > 0 && left < innerWidth && top < innerHeight;
+      return right + scrollX > 0 && bottom + scrollY > 0;
+    };
+    const pending = [body];
+    while (pending.length > 0) {
+      const element = pending.pop();
+      const inner = Array.from(element.children).filter(holds);
+      if (inner.length > 0) pending.push(...inner);
+      else if (contains(ownText(element)) && shown(element)) return 1;
+    }
+    return 0;
   } catch (error) {
     return -2;
   }
@@ -296,6 +375,24 @@ async def _shown(target: Locator, timeout_ms: float | None = None) -> bool:
     return True
 
 
+async def _text_shown(page: Page, wanted: str) -> int:
+    return await _run_privately(page, TEXT_SHOWN_SCRIPT, wanted, MAX_TEXT_SCAN_CHARS)
+
+
+async def _wait_for_text(page: Page, wanted: str, *, shown: bool) -> bool | None:
+    """Poll until the text is (or is no longer) shown; None when the page text is unreadable."""
+    deadline = time.monotonic() + REVEAL_TIMEOUT_SECONDS
+    while True:
+        status = await _text_shown(page, wanted)
+        if status == SCRIPT_FAILED:
+            return None
+        if (status == OK) is shown:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(REVEAL_POLL_SECONDS)
+
+
 async def _request_submit(page: Page, form: _Form) -> str | None:
     status = await _run_privately(page, REQUEST_SUBMIT_SCRIPT, form.selector, form.count)
     if status == OK:
@@ -380,6 +477,8 @@ async def no_horizontal_scroll(page: Page, args: dict[str, str]) -> tuple[bool, 
     await page.set_viewport_size(MOBILE_VIEWPORT)
     # A fresh load at phone width, so scripts that pick a layout from the window size run too.
     await page.reload(wait_until="load")
+    with contextlib.suppress(PlaywrightError):
+        await page.wait_for_load_state("networkidle", timeout=SETTLE_MILLISECONDS)
     status = await _run_privately(page, HORIZONTAL_OVERFLOW_SCRIPT, OVERFLOW_TOLERANCE_PX)
     width = MOBILE_VIEWPORT["width"]
     if status == OK:
@@ -396,23 +495,28 @@ async def click_changes_text(page: Page, args: dict[str, str]) -> tuple[bool, st
     state = args.get("state", "visible")
     if state not in CLICK_STATES:
         raise _InvalidArgument("state")
-    matches = page.get_by_text(wanted).filter(visible=True).first
-    shown_before = await _shown(matches, SHOWN_CHECK_MS)
-    if state == "visible" and shown_before:
-        return False, "the text was already shown before the click"
-    if state == "hidden" and not shown_before:
-        return False, "the text was not shown before the click"
+    if state == "visible":
+        matches = page.get_by_text(wanted).filter(visible=True).first
+        if await _shown(matches, SHOWN_CHECK_MS):
+            return False, "the text was already shown before the click"
+    else:
+        status = await _text_shown(page, wanted)
+        if status == SCRIPT_FAILED:
+            return False, "could not read the page text"
+        if status != OK:
+            return False, "the text was not shown before the click"
     targets = page.locator(selector).filter(visible=True)
     if await targets.count() == 0:
         return False, "no visible element matched the selector to click"
     await targets.first.click()
+    changed = await _wait_for_text(page, wanted, shown=state == "visible")
+    if changed is None:
+        return False, "could not read the page text"
     if state == "visible":
-        if not await _shown(matches):
+        if not changed:
             return False, "the text did not appear after the click"
         return True, "the text appeared after the click"
-    try:
-        await matches.wait_for(state="hidden")
-    except PlaywrightTimeoutError:
+    if not changed:
         return False, "the text was still shown after the click"
     return True, "the text disappeared after the click"
 
