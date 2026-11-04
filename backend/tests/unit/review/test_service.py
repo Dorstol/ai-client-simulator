@@ -13,7 +13,9 @@ from src.core.jobs.service import JobService
 from src.core.jobs.worker import Worker
 from src.modules.chat.models import MessageRole
 from src.modules.chat.service import ChatService
-from src.modules.delivery.schemas import AutoCheckReport
+from src.modules.delivery.checker_runner import RESOURCE_LIMITS, TIMED_OUT
+from src.modules.delivery.exceptions import CheckerUnavailable
+from src.modules.delivery.schemas import AutoCheckReport, CheckResult
 from src.modules.delivery.service import REVIEW_DELIVERY_JOB
 from src.modules.orders.models import FailReason, OrderStatus
 from src.modules.orders.service import OrderService
@@ -528,3 +530,91 @@ async def test_review_prompt_asks_for_a_client_voice_without_hidden_specifics(
     assert "put every specific of that kind in gaps only" in text_rule
     user_prompt = review_llm.complete.await_args.args[1][0].content
     assert f"Client name: {order.client_name}" in user_prompt
+
+
+async def test_unavailable_checker_stores_nothing_and_raises(
+    review_service: ReviewService,
+    db_session: AsyncSession,
+    review_llm: AsyncMock,
+    runner: AsyncMock,
+    make_order: MakeOrder,
+) -> None:
+    runner.run.side_effect = CheckerUnavailable("Chromium could not start")
+    order = await make_delivered_order(db_session, make_order)
+
+    with pytest.raises(CheckerUnavailable):
+        await review_service.review(order.id, now=REVIEW_AT)
+
+    assert await review_count(db_session) == 0
+    assert review_llm.complete.await_count == 0
+    await db_session.refresh(order)
+    assert order.status == OrderStatus.DELIVERED
+    assert await jobs_of_type(db_session, CREATE_PORTFOLIO_CASE_JOB) == []
+
+
+async def test_unavailable_checker_retries_the_review_job_with_backoff(
+    db_session: AsyncSession,
+    job_service: JobService,
+    review_llm: AsyncMock,
+    runner: AsyncMock,
+    inspector: AsyncMock,
+    make_order: MakeOrder,
+) -> None:
+    runner.run.side_effect = CheckerUnavailable("Chromium could not start")
+    order = await make_delivered_order(db_session, make_order)
+    await job_service.enqueue(
+        REVIEW_DELIVERY_JOB, {"order_id": str(order.id)}, run_at=NOW, dedupe_key="r"
+    )
+
+    class Processor(ReviewDeliveryProcessor):
+        def __init__(self, session: AsyncSession) -> None:
+            super().__init__(
+                session, runner=runner, agent=ReviewAgent(review_llm), inspector=inspector
+            )
+
+    @asynccontextmanager
+    async def same_session() -> AsyncGenerator[AsyncSession]:
+        yield db_session
+
+    def session_factory() -> AbstractAsyncContextManager[AsyncSession]:
+        return same_session()
+
+    worker = Worker(
+        session_factory,
+        processors={REVIEW_DELIVERY_JOB: Processor},
+        retry_intervals=[10, 30],
+        clock=lambda: REVIEW_AT,
+    )
+
+    assert await worker.run_once(REVIEW_AT) is True
+
+    [job] = await jobs_of_type(db_session, REVIEW_DELIVERY_JOB)
+    await db_session.refresh(job)
+    assert job.status == JobStatus.QUEUED
+    assert job.retry_count == 1
+    assert job.next_retry_at == REVIEW_AT + timedelta(seconds=10)
+    assert job.error_message is not None and "CheckerUnavailable" in job.error_message
+    assert await review_count(db_session) == 0
+    assert order.status == OrderStatus.DELIVERED
+
+
+@pytest.mark.parametrize("evidence", [RESOURCE_LIMITS, TIMED_OUT])
+async def test_page_that_exhausts_the_checker_is_graded(
+    review_service: ReviewService,
+    db_session: AsyncSession,
+    runner: AsyncMock,
+    make_order: MakeOrder,
+    evidence: str,
+) -> None:
+    runner.run.return_value = AutoCheckReport(
+        reachable=False,
+        items=[CheckResult(id="zx-hero-contrast-check", passed=False, evidence=evidence)],
+        lighthouse=None,
+    )
+    order = await make_delivered_order(db_session, make_order)
+
+    review = await review_service.review(order.id, now=REVIEW_AT)
+
+    assert review.checklist == 0
+    assert evidence in str(review.report["items"])
+    assert order.status == OrderStatus.REVIEWED

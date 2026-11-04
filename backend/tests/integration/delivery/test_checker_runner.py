@@ -205,3 +205,9 @@ async def test_hostile_page_cannot_grow_the_worker_and_leaves_no_process(
         assert result.evidence == evidence
     assert len(watch.pids) >= 4  # the child, Playwright's Node driver, Chromium and helpers
     assert await watch.survivors() == set()
+
+
+async def test_self_check_starts_the_real_chromium() -> None:
+    runner = CheckerRunner(UrlGuard(), chromium_sandbox=CHROMIUM_SANDBOX_FOR_TESTS)
+
+    assert await runner.self_check() is True

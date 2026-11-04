@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import sys
 import textwrap
@@ -11,15 +12,20 @@ import pytest
 from src.modules.delivery.checker_protocol import (
     CHILD_MODULE,
     EXIT_BAD_REQUEST,
+    EXIT_CHECK_CRASHED,
     EXIT_RESOURCE_LIMIT,
+    EXIT_UNAVAILABLE,
+    NO_SANDBOX_ARG,
+    SELF_CHECK_ARG,
 )
 from src.modules.delivery.checker_runner import (
     BACKEND_ROOT,
+    CRASHED,
     RESOURCE_LIMITS,
     TIMED_OUT,
-    UNAVAILABLE,
     CheckerRunner,
 )
+from src.modules.delivery.exceptions import CheckerUnavailable
 from src.modules.delivery.schemas import AutoCheckReport
 from src.modules.delivery.url_guard import UrlGuard
 from src.modules.library.schemas import ChecklistItem, ChecklistKind
@@ -149,7 +155,7 @@ async def test_timeout_kills_the_child_and_every_descendant(
     assert await is_gone(int(pid_file.read_text()))
 
 
-async def test_oversized_child_output_is_a_failed_run_and_the_child_is_killed() -> None:
+async def test_oversized_child_output_is_an_unavailable_checker_and_the_child_is_killed() -> None:
     child = fake_child(
         """
         import sys, time
@@ -161,10 +167,10 @@ async def test_oversized_child_output_is_a_failed_run_and_the_child_is_killed() 
     started: list[int] = []
     begun = time.monotonic()
 
-    report = await make_runner(child, started=started).run(SITE_URL, CHECKLIST)
+    with pytest.raises(CheckerUnavailable):
+        await make_runner(child, started=started).run(SITE_URL, CHECKLIST)
 
     assert time.monotonic() - begun < 5
-    assert failed_with(report, UNAVAILABLE)
     assert await is_gone(started[0])
 
 
@@ -177,12 +183,30 @@ async def test_oversized_child_output_is_a_failed_run_and_the_child_is_killed() 
         " 'items': [{'id': 'other', 'passed': True, 'evidence': ''}]}))",
         "import sys; sys.exit(1)",
         f"import sys; sys.exit({EXIT_BAD_REQUEST})",
+        f"import sys; sys.exit({EXIT_UNAVAILABLE})",
     ],
 )
-async def test_invalid_child_results_are_failed_runs(source: str) -> None:
-    report = await make_runner(fake_child(source)).run(SITE_URL, CHECKLIST)
+async def test_invalid_child_results_mean_the_checker_is_unavailable(source: str) -> None:
+    # Infrastructure faults are not the delivery's fault: they raise so the job retries.
+    with pytest.raises(CheckerUnavailable):
+        await make_runner(fake_child(source)).run(SITE_URL, CHECKLIST)
 
-    assert failed_with(report, UNAVAILABLE)
+
+async def test_child_that_cannot_be_started_means_the_checker_is_unavailable(
+    tmp_path: Path,
+) -> None:
+    missing = (str(tmp_path / "no-such-python"),)
+
+    with pytest.raises(CheckerUnavailable):
+        await make_runner(missing).run(SITE_URL, CHECKLIST)
+
+
+async def test_check_that_crashed_on_the_page_is_a_failed_run() -> None:
+    report = await make_runner(fake_child(f"import sys; sys.exit({EXIT_CHECK_CRASHED})")).run(
+        SITE_URL, CHECKLIST
+    )
+
+    assert failed_with(report, CRASHED)
 
 
 @pytest.mark.parametrize(
@@ -237,7 +261,7 @@ async def test_unsafe_url_never_starts_a_child() -> None:
     assert started == []
 
 
-async def test_oversized_request_never_starts_a_child() -> None:
+async def test_oversized_request_is_an_unavailable_checker_and_never_starts_a_child() -> None:
     started: list[int] = []
     huge = [
         ChecklistItem(
@@ -250,10 +274,9 @@ async def test_oversized_request_never_starts_a_child() -> None:
         for index in range(200)
     ]
 
-    report = await make_runner(echo_child(), started=started).run(SITE_URL, huge)
+    with pytest.raises(CheckerUnavailable):
+        await make_runner(echo_child(), started=started).run(SITE_URL, huge)
 
-    assert not report.reachable
-    assert all(item.evidence == UNAVAILABLE for item in report.items)
     assert started == []
 
 
@@ -290,3 +313,95 @@ async def test_child_over_its_memory_cap_is_reported_as_exceeding_limits() -> No
     report = await make_runner(child).run(SITE_URL, CHECKLIST)
 
     assert failed_with(report, RESOURCE_LIMITS)
+
+
+# Stand-ins for the real child: CheckerRunner.run executes them as `python -c SOURCE ARGS`.
+BROWSER_UNAVAILABLE_CHILD = """
+import sys
+from src.modules.delivery import checker_child
+from src.modules.delivery.exceptions import BrowserUnavailable
+
+async def no_browser(self, *args, **kwargs):
+    raise BrowserUnavailable("Chromium could not start")
+
+checker_child.AutoChecker.run = no_browser
+sys.exit(checker_child.main())
+"""
+DRIVER_DIED_CHILD = """
+import sys
+from src.modules.delivery import checker_child
+
+async def driver_died(self, *args, **kwargs):
+    raise RuntimeError("Connection closed while reading from the driver")
+
+checker_child.AutoChecker.run = driver_died
+sys.exit(checker_child.main())
+"""
+
+
+async def test_real_child_maps_a_browser_that_cannot_start_to_an_unavailable_checker() -> None:
+    with pytest.raises(CheckerUnavailable):
+        await make_runner(fake_child(BROWSER_UNAVAILABLE_CHILD)).run(SITE_URL, CHECKLIST)
+
+
+async def test_real_child_maps_a_crash_after_the_browser_started_to_a_failed_run() -> None:
+    # A hostile page can kill the Node driver (its heap is capped); that is graded, not retried.
+    report = await make_runner(fake_child(DRIVER_DIED_CHILD)).run(SITE_URL, CHECKLIST)
+
+    assert failed_with(report, CRASHED)
+
+
+async def test_self_check_passes_when_the_child_starts_chromium(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    runner = make_runner(fake_child("import sys; sys.exit(0)"))
+
+    with caplog.at_level(logging.INFO):
+        assert await runner.self_check() is True
+
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+async def test_self_check_tells_the_child_to_launch_without_the_sandbox_when_configured(
+    tmp_path: Path,
+) -> None:
+    args_file = tmp_path / "args.txt"
+    child = fake_child(
+        "import sys; open(sys.argv[1], 'w').write(' '.join(sys.argv[2:]))", str(args_file)
+    )
+    runner = CheckerRunner(public_guard(), command=child, chromium_sandbox=False)
+
+    assert await runner.self_check() is True
+    assert args_file.read_text() == f"{SELF_CHECK_ARG} {NO_SANDBOX_ARG}"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        fake_child(f"import sys; sys.exit({EXIT_UNAVAILABLE})"),
+        ("/nonexistent/python-for-the-checker",),
+    ],
+    ids=["chromium-cannot-start", "child-cannot-start"],
+)
+async def test_self_check_logs_critical_and_does_not_raise_when_chromium_cannot_start(
+    command: tuple[str, ...], caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO):
+        assert await make_runner(command).self_check() is False
+
+    assert [record for record in caplog.records if record.levelno == logging.CRITICAL]
+
+
+async def test_self_check_that_hangs_is_killed_and_reported(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    started: list[int] = []
+    runner = make_runner(
+        fake_child("import time; time.sleep(60)"), timeout_seconds=1.0, started=started
+    )
+
+    with caplog.at_level(logging.INFO):
+        assert await runner.self_check() is False
+
+    assert [record for record in caplog.records if record.levelno == logging.CRITICAL]
+    assert await is_gone(started[0])

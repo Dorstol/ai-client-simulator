@@ -19,12 +19,16 @@ from pydantic import ValidationError
 from src.modules.delivery.auto_checker import DEFAULT_LIGHTHOUSE, AutoChecker
 from src.modules.delivery.checker_protocol import (
     EXIT_BAD_REQUEST,
+    EXIT_CHECK_CRASHED,
     EXIT_OK,
     EXIT_RESOURCE_LIMIT,
     EXIT_UNAVAILABLE,
     MAX_DRIVER_MESSAGE_BYTES,
     MAX_REQUEST_BYTES,
+    NO_SANDBOX_ARG,
+    SELF_CHECK_ARG,
 )
+from src.modules.delivery.exceptions import BrowserUnavailable
 from src.modules.delivery.schemas import CheckerRequest
 from src.modules.delivery.transport_guard import (
     TransportGuardUnavailable,
@@ -99,8 +103,22 @@ def _write_all(fd: int, data: bytes) -> None:
 
 
 @beartype
-def main() -> int:
+def self_check(*, chromium_sandbox: bool) -> int:
+    """Start and close Chromium the way a check does, without opening any page."""
+    try:
+        install_transport_guard(MAX_DRIVER_MESSAGE_BYTES, abort_on_resource_limit)
+        asyncio.run(AutoChecker(lighthouse=None, chromium_sandbox=chromium_sandbox).self_check())
+    except (TransportGuardUnavailable, BrowserUnavailable):
+        return EXIT_UNAVAILABLE
+    return EXIT_OK
+
+
+@beartype
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
     prefer_for_oom_kill()
+    if SELF_CHECK_ARG in args:
+        return self_check(chromium_sandbox=NO_SANDBOX_ARG not in args)
     result_fd = _claim_stdout()
     raw = sys.stdin.buffer.read(MAX_REQUEST_BYTES + 1)
     if len(raw) > MAX_REQUEST_BYTES:
@@ -133,9 +151,11 @@ def main() -> int:
         )
     except MemoryError:
         abort_on_resource_limit()
+    except BrowserUnavailable:
+        return EXIT_UNAVAILABLE
     except Exception:
         # For example the Node driver dying at its heap limit; stderr is discarded by design.
-        return EXIT_UNAVAILABLE
+        return EXIT_CHECK_CRASHED
     _write_all(result_fd, report.model_dump_json().encode())
     return EXIT_OK
 

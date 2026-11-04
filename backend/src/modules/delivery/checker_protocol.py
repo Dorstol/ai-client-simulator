@@ -18,4 +18,12 @@ STEP_SECONDS = 10.0
 EXIT_OK = 0
 EXIT_RESOURCE_LIMIT = 3
 EXIT_BAD_REQUEST = 4
+# The checker itself cannot run (transport guard, Playwright or Chromium cannot start).
 EXIT_UNAVAILABLE = 5
+# The check died after the browser had opened the page (for example the Node driver at its heap
+# cap); the page caused it, so it is graded like a resource limit.
+EXIT_CHECK_CRASHED = 6
+
+# `python -m CHILD_MODULE SELF_CHECK_ARG [NO_SANDBOX_ARG]` only starts and closes Chromium.
+SELF_CHECK_ARG = "--self-check"
+NO_SANDBOX_ARG = "--no-chromium-sandbox"

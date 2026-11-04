@@ -5,6 +5,15 @@ from enum import StrEnum
 from src.core.exceptions import AppException
 
 
+class CheckerUnavailable(Exception):
+    """The delivery checker could not run (infrastructure, not the delivered page): the review
+    job fails and retries instead of grading the delivery."""
+
+
+class BrowserUnavailable(Exception):
+    """Playwright or Chromium could not start; no page has been opened yet."""
+
+
 class UnsafeUrlReason(StrEnum):
     MALFORMED = "malformed"
     SCHEME = "scheme"

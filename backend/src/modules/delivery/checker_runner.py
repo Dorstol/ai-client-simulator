@@ -8,8 +8,11 @@ all of it. That process is therefore an expendable child, never the worker:
   that group and every process group descending from it (Chromium starts its own) get SIGKILL,
   so no Node driver or Chromium outlives the check;
 - a scrubbed environment (no secrets) and a request of at most 64 KiB on stdin;
-- one JSON report of at most 64 KiB read from stdout; anything else is a failed check, and
-  stderr is discarded;
+- one JSON report of at most 64 KiB read from stdout, and stderr is discarded;
+- a page that times the check out, hits a resource limit or crashes the check after the browser
+  opened it gets a failed report (graded); a checker that cannot run at all (no child, no
+  Chromium, no transport guard, an anomalous result) raises CheckerUnavailable, so the review
+  job retries instead of grading the delivery;
 - inside the child: OOM-killer preference, a data-segment cap after start-up (Linux), a
   Playwright message-size guard, a 256 MB heap for the Node driver and for each page;
 - at most CHECKER_MAX_CONCURRENCY children per worker process.
@@ -37,14 +40,17 @@ from src.core.config import settings
 from src.modules.delivery.checker_protocol import (
     BUDGET_SECONDS,
     CHILD_MODULE,
+    EXIT_CHECK_CRASHED,
     EXIT_OK,
     EXIT_RESOURCE_LIMIT,
     MAX_REQUEST_BYTES,
     MAX_RESULT_BYTES,
+    NO_SANDBOX_ARG,
+    SELF_CHECK_ARG,
     STEP_SECONDS,
 )
 from src.modules.delivery.egress_proxy import BlockedHook, BlockedRequests, EgressProxy
-from src.modules.delivery.exceptions import UnsafeUrl
+from src.modules.delivery.exceptions import CheckerUnavailable, UnsafeUrl
 from src.modules.delivery.schemas import AutoCheckReport, CheckerRequest, CheckResult
 from src.modules.delivery.url_guard import UrlGuard
 from src.modules.library.schemas import ChecklistItem, ChecklistKind
@@ -70,9 +76,9 @@ REAP_SECONDS = 5.0
 READ_CHUNK_BYTES = 16 * 1024
 
 URL_NOT_ALLOWED = "url is not allowed"
-UNAVAILABLE = "checker unavailable"
 TIMED_OUT = "checker timed out"
 RESOURCE_LIMITS = "checker exceeded resource limits"
+CRASHED = "checker crashed on this page"
 
 # Process-wide, so the worker never runs more browsers than this at once (supersedes the
 # Ruling 24 semaphore).
@@ -221,8 +227,11 @@ class CheckerRunner:
         self._command = tuple(command)
 
     async def run(self, url: str, checklist: list[ChecklistItem]) -> AutoCheckReport:
-        """Check the auto items of a checklist. Never raises except on cancellation, which
-        kills the child before it propagates."""
+        """Check the auto items of a checklist.
+
+        Raises CheckerUnavailable when the checker itself cannot run; cancellation kills the
+        child before it propagates.
+        """
         items = [item for item in checklist if item.kind is ChecklistKind.AUTO]
         guard = self._guard.with_stable_dns()
         try:
@@ -232,17 +241,66 @@ class CheckerRunner:
         blocked = BlockedRequests(self._on_blocked)
         try:
             async with self._slots, EgressProxy(guard, blocked=blocked) as proxy:
-                report = await self._run_child(url, items, proxy.url)
-        except Exception:
+                return await self._run_child(url, items, proxy.url)
+        except CheckerUnavailable:
+            raise
+        except Exception as error:
             logger.exception("Delivery check could not run")
-            report = _failed(items, UNAVAILABLE)
-        if blocked.count:
-            logger.warning(
-                "Blocked unsafe requests during a delivery check count=%d hosts=%s",
-                blocked.count,
-                sorted(blocked.hosts),
+            raise CheckerUnavailable(f"the check could not run: {error}") from error
+        finally:
+            if blocked.count:
+                logger.warning(
+                    "Blocked unsafe requests during a delivery check count=%d hosts=%s",
+                    blocked.count,
+                    sorted(blocked.hosts),
+                )
+
+    async def self_check(self) -> bool:
+        """Start and close Chromium once, the way checks do. Logs CRITICAL and returns False
+        when it cannot (reviews would then retry until it can); never raises."""
+        args = [SELF_CHECK_ARG] if self._chromium_sandbox else [SELF_CHECK_ARG, NO_SANDBOX_ARG]
+        try:
+            process = await self._spawn(
+                *args, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL
             )
-        return report
+            try:
+                async with asyncio.timeout(self._timeout_seconds):
+                    returncode = await process.wait()
+            finally:
+                await _kill_tree(process.pid)
+                await _reap(process)
+        except Exception:
+            logger.critical(
+                "Delivery checker self-check could not run; reviews will retry until it can",
+                exc_info=True,
+            )
+            return False
+        if returncode != EXIT_OK:
+            logger.critical(
+                "Chromium could not start for delivery checks code=%d sandbox=%s; reviews will "
+                "retry until it can (install it with `playwright install --with-deps chromium` "
+                "or check CHECKER_CHROMIUM_SANDBOX)",
+                returncode,
+                self._chromium_sandbox,
+            )
+            return False
+        logger.info("Delivery checker self-check passed sandbox=%s", self._chromium_sandbox)
+        return True
+
+    async def _spawn(self, *args: str, stdin: int, stdout: int) -> asyncio.subprocess.Process:
+        process = await asyncio.create_subprocess_exec(
+            *self._command,
+            *args,
+            stdin=stdin,
+            stdout=stdout,
+            stderr=asyncio.subprocess.DEVNULL,
+            cwd=BACKEND_ROOT,
+            env=_child_env(),
+            start_new_session=True,
+        )
+        if self._on_started is not None:
+            self._on_started(process.pid)
+        return process
 
     async def _run_child(
         self, url: str, items: list[ChecklistItem], proxy_url: str
@@ -263,25 +321,13 @@ class CheckerRunner:
             .encode()
         )
         if len(request) > MAX_REQUEST_BYTES:
-            logger.warning("Delivery check request is too large bytes=%d", len(request))
-            return _failed(items, UNAVAILABLE)
-        process = await asyncio.create_subprocess_exec(
-            *self._command,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-            cwd=BACKEND_ROOT,
-            env=_child_env(),
-            start_new_session=True,
-        )
-        if self._on_started is not None:
-            self._on_started(process.pid)
+            raise CheckerUnavailable(f"the check request is too large ({len(request)} bytes)")
+        process = await self._spawn(stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
         try:
             async with asyncio.timeout(self._timeout_seconds):
                 output = await _exchange(process, request)
                 if output is None:
-                    logger.warning("Delivery check child wrote over %d bytes", MAX_RESULT_BYTES)
-                    return _failed(items, UNAVAILABLE)
+                    raise CheckerUnavailable(f"the child wrote over {MAX_RESULT_BYTES} bytes")
                 returncode = await process.wait()
         except TimeoutError:
             logger.warning("Delivery check timed out after %ss", self._timeout_seconds)
@@ -299,15 +345,15 @@ class CheckerRunner:
         if returncode in (EXIT_RESOURCE_LIMIT, -signal.SIGKILL):
             logger.warning("Delivery check exceeded its resource limits code=%d", returncode)
             return _failed(items, RESOURCE_LIMITS)
+        if returncode == EXIT_CHECK_CRASHED:
+            logger.warning("Delivery check crashed after the browser opened the page")
+            return _failed(items, CRASHED)
         if returncode != EXIT_OK:
-            logger.warning("Delivery check child failed code=%d", returncode)
-            return _failed(items, UNAVAILABLE)
+            raise CheckerUnavailable(f"the checker child exited with code {returncode}")
         try:
             report = AutoCheckReport.model_validate_json(output)
-        except ValidationError:
-            logger.warning("Delivery check child wrote an invalid report")
-            return _failed(items, UNAVAILABLE)
+        except ValidationError as error:
+            raise CheckerUnavailable("the checker child wrote an invalid report") from error
         if [result.id for result in report.items] != [item.id for item in items]:
-            logger.warning("Delivery check child reported other items than requested")
-            return _failed(items, UNAVAILABLE)
+            raise CheckerUnavailable("the checker child reported other items than requested")
         return report

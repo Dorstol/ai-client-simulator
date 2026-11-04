@@ -9,11 +9,12 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 
 from beartype import beartype
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright
+from playwright.async_api import Browser, BrowserContext, Page, Playwright, async_playwright
 from playwright.async_api import Error as PlaywrightError
 from pydantic import BaseModel, ValidationError
 
 from src.modules.delivery.checker_protocol import BUDGET_SECONDS, STEP_SECONDS
+from src.modules.delivery.exceptions import BrowserUnavailable
 from src.modules.delivery.scenarios import SCENARIOS, SETTLE_MILLISECONDS, Scenario
 from src.modules.delivery.schemas import AutoCheckReport, CheckResult, LighthouseScores
 from src.modules.library.schemas import ChecklistItem, ChecklistKind
@@ -95,6 +96,13 @@ async def _close_browser(browser: Browser) -> None:
     with contextlib.suppress(PlaywrightError, TimeoutError):
         async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS):
             await browser.close()
+
+
+async def _start_playwright(stack: contextlib.AsyncExitStack) -> Playwright:
+    try:
+        return await stack.enter_async_context(async_playwright())
+    except Exception as error:
+        raise BrowserUnavailable(f"Playwright could not start: {error}") from error
 
 
 class _LighthouseCategory(BaseModel):
@@ -286,19 +294,13 @@ class AutoChecker:
         reachable = False
         chrome_path: str | None = None
         try:
-            async with asyncio.timeout(self._budget_seconds), async_playwright() as playwright:
+            async with (
+                asyncio.timeout(self._budget_seconds),
+                contextlib.AsyncExitStack() as stack,
+            ):
+                playwright = await _start_playwright(stack)
                 chrome_path = playwright.chromium.executable_path
-                browser = await playwright.chromium.launch(
-                    headless=True,
-                    chromium_sandbox=self._chromium_sandbox,
-                    ignore_default_args=IGNORED_DEFAULT_ARGS,
-                    args=[
-                        f"--proxy-server={proxy_url}",
-                        *PROXIED_BROWSER_FLAGS,
-                        NO_BROWSER_DNS_FLAG,
-                        *BROWSER_RESOURCE_FLAGS,
-                    ],
-                )
+                browser = await self._launch(playwright, proxy_url)
                 try:
                     if self._on_browser_started is not None:
                         self._on_browser_started()
@@ -322,6 +324,30 @@ class AutoChecker:
             for result, item in zip(results, items, strict=True)
         ]
         return reachable, final, chrome_path
+
+    async def self_check(self) -> None:
+        """Start Playwright and Chromium with the checks' launch options, then close them."""
+        async with contextlib.AsyncExitStack() as stack:
+            playwright = await _start_playwright(stack)
+            browser = await self._launch(playwright, None)
+            await _close_browser(browser)
+
+    async def _launch(self, playwright: Playwright, proxy_url: str | None) -> Browser:
+        proxy = [] if proxy_url is None else [f"--proxy-server={proxy_url}"]
+        try:
+            return await playwright.chromium.launch(
+                headless=True,
+                chromium_sandbox=self._chromium_sandbox,
+                ignore_default_args=IGNORED_DEFAULT_ARGS,
+                args=[
+                    *proxy,
+                    *PROXIED_BROWSER_FLAGS,
+                    NO_BROWSER_DNS_FLAG,
+                    *BROWSER_RESOURCE_FLAGS,
+                ],
+            )
+        except Exception as error:
+            raise BrowserUnavailable(f"Chromium could not start: {error}") from error
 
     async def _new_context(self, browser: Browser) -> BrowserContext:
         context = await browser.new_context(
