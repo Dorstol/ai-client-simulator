@@ -146,6 +146,16 @@ describe('error kinds', () => {
     expect(deliverFailure(new ApiError(500, 'HTTP_500', 'Request failed with status 500'))).toEqual(
       { kind: 'unknown', field: null, stale: false, apiMessage: null },
     )
+    const internal = new ApiError(500, 'INTERNAL_ERROR', 'Something went wrong on our side', {
+      code: 'INTERNAL_ERROR',
+      message: 'Something went wrong on our side',
+    })
+    expect(deliverFailure(internal)).toEqual({
+      kind: 'unknown',
+      field: null,
+      stale: false,
+      apiMessage: null,
+    })
     expect(deliverFailure(new ApiError(422, 'VALIDATION_ERROR', 'Invalid request', []))).toEqual({
       kind: 'invalid',
       field: null,

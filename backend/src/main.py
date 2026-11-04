@@ -6,6 +6,7 @@ from typing import Any
 
 from beartype import beartype
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from src.core.config import settings
@@ -21,18 +22,42 @@ from src.modules.subscriptions.router import dev_billing_router
 from src.modules.subscriptions.router import router as subscriptions_router
 from src.modules.users.router import router as users_router
 
+VALIDATION_MESSAGE = "The request is invalid"
+INTERNAL_MESSAGE = "Something went wrong on our side"
+
+
+def _error(status_code: int, code: str, message: str, **extra: object) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": {"code": code, "message": message, **extra}},
+    )
+
 
 async def app_exception_handler(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AppException)
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"detail": {"code": exc.code, "message": exc.message}},
-    )
+    return _error(exc.status_code, exc.code, exc.message)
+
+
+async def validation_exception_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    # Location and reason only: FastAPI's default body echoes the rejected input.
+    errors = [
+        {"loc": [str(part) for part in error.get("loc", ())], "msg": str(error.get("msg", ""))}
+        for error in exc.errors()
+    ]
+    return _error(422, "VALIDATION_ERROR", VALIDATION_MESSAGE, errors=errors)
+
+
+async def internal_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    # Starlette re-raises after this response, so the server still logs the traceback.
+    return _error(500, "INTERNAL_ERROR", INTERNAL_MESSAGE)
 
 
 @beartype
 def register_exception_handlers(application: FastAPI) -> None:
     application.add_exception_handler(AppException, app_exception_handler)
+    application.add_exception_handler(RequestValidationError, validation_exception_handler)
+    application.add_exception_handler(Exception, internal_error_handler)
 
 
 # OpenAPI documents are arbitrary JSON; their shape is only known at runtime.

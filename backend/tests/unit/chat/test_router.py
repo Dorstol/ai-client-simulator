@@ -123,7 +123,7 @@ async def test_oversized_message_body_is_rejected_before_the_service(
     response = await client.post(messages_url(order.id), json={"text": "x" * 3001})
 
     assert response.status_code == 422
-    assert "CHAT_MESSAGE_INVALID" not in response.text
+    assert response.json()["detail"]["code"] == "VALIDATION_ERROR"
 
 
 async def test_messages_require_auth(db_session: AsyncSession) -> None:

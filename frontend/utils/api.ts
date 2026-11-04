@@ -48,7 +48,11 @@ export interface ApiClient {
   request<T>(path: string, opts?: ApiOptions): Promise<T>
 }
 
-/** The backend reports domain errors as `{"detail": {"code": "...", "message": "..."}}`. */
+/**
+ * The backend reports every error as `{"detail": {"code": "...", "message": "..."}}`: domain
+ * codes, VALIDATION_ERROR (with `errors`) and INTERNAL_ERROR. A bare FastAPI 422 list is still
+ * read as VALIDATION_ERROR.
+ */
 export class ApiError extends Error {
   readonly status: number
   readonly code: string

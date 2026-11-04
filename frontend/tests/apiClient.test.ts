@@ -245,7 +245,29 @@ describe('createApiClient', () => {
       expected: { status: 409, code: 'ORDER_TAKEN', message: 'Taken' },
     },
     {
-      name: 'a validation error for a FastAPI 422 list',
+      name: 'the unified validation envelope',
+      response: {
+        status: 422,
+        data: {
+          detail: {
+            code: 'VALIDATION_ERROR',
+            message: 'The request is invalid',
+            errors: [{ loc: ['body', 'text'], msg: 'String should have at most 3000 characters' }],
+          },
+        },
+      },
+      expected: { status: 422, code: 'VALIDATION_ERROR', message: 'The request is invalid' },
+    },
+    {
+      name: 'the unified internal error envelope',
+      response: {
+        status: 500,
+        data: { detail: { code: 'INTERNAL_ERROR', message: 'Something went wrong on our side' } },
+      },
+      expected: { status: 500, code: 'INTERNAL_ERROR' },
+    },
+    {
+      name: 'a validation error for a FastAPI 422 list (older backends)',
       response: { status: 422, data: { detail: [{ loc: ['body', 'code'], msg: 'missing' }] } },
       expected: { status: 422, code: 'VALIDATION_ERROR' },
     },

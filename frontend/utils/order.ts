@@ -239,6 +239,8 @@ const DELIVER_ERRORS: Record<string, Omit<DeliverFailure, 'apiMessage'>> = {
   ORDER_NOT_FOUND: { kind: 'notFound', field: null, stale: true },
   VALIDATION_ERROR: { kind: 'invalid', field: null, stale: false },
   NETWORK_ERROR: { kind: 'network', field: null, stale: false },
+  // The backend's generic 500 message adds nothing to the form's own "try again" text.
+  INTERNAL_ERROR: { kind: 'unknown', field: null, stale: false },
 }
 
 const API_MESSAGE_LIMIT = 300
