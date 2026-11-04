@@ -6,6 +6,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock
 
+import src.worker  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from freezegun import freeze_time
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.jobs.models import Job, JobStatus
@@ -39,8 +40,6 @@ async def queued_reply_job(
 
 
 def test_worker_module_registers_client_reply_processor() -> None:
-    import src.worker  # noqa: F401  # pyright: ignore[reportUnusedImport]
-
     assert PROCESSOR_MAP[CLIENT_REPLY_JOB] is ClientReplyProcessor
     assert PROCESSOR_MAP[APPLY_AGREED_TERMS_JOB] is ApplyAgreedTermsProcessor
 

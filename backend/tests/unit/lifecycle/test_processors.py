@@ -4,6 +4,7 @@ import uuid
 from datetime import timedelta
 
 import pytest
+import src.worker  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from freezegun import freeze_time
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,8 +68,6 @@ def test_lifecycle_processors_are_registered() -> None:
 
 
 def test_worker_module_imports_lifecycle_processors() -> None:
-    import src.worker  # noqa: F401  # pyright: ignore[reportUnusedImport]
-
     assert PROCESSOR_MAP["order_expire"] is OrderExpireProcessor
 
 

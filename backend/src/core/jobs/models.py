@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import uuid
 from datetime import datetime
 from enum import StrEnum
 
@@ -47,7 +46,3 @@ class Job(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
-
-    @property
-    def dependency_ids(self) -> list[uuid.UUID]:
-        return [uuid.UUID(dep) for dep in self.dependent_on_jobs or []]

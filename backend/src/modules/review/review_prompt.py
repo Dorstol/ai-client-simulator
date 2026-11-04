@@ -2,14 +2,13 @@ from __future__ import annotations
 
 from beartype import beartype
 
+from src.core.llm_text import neutral_brackets
 from src.modules.chat.models import Message, MessageRole
 from src.modules.delivery.schemas import AutoCheckReport
 from src.modules.library.schemas import ChecklistItem, ChecklistKind
 from src.modules.orders.models import Order
 
 MAX_TRANSCRIPT_CHARS = 24_000
-# Swapping every angle bracket means no tag of any spelling can be rebuilt inside the wrapper.
-NEUTRAL_BRACKETS = str.maketrans({"<": "‹", ">": "›"})
 
 REVIEW_SYSTEM_PROMPT = """\
 You review the delivered work of a freelancer in a training simulation. You see the project brief, \
@@ -43,17 +42,13 @@ Use at most 8 strengths and 8 gaps, one sentence each.\
 """
 
 
-def _neutral(text: str) -> str:
-    return text.translate(NEUTRAL_BRACKETS)
-
-
 def _transcript(messages: list[Message]) -> str:
     tags = {
         MessageRole.USER: "freelancer_message",
         MessageRole.CLIENT: "client_message",
         MessageRole.SYSTEM: "system_note",
     }
-    lines = [f"<{tags[m.role]}>{_neutral(m.content)}</{tags[m.role]}>" for m in messages]
+    lines = [f"<{tags[m.role]}>{neutral_brackets(m.content)}</{tags[m.role]}>" for m in messages]
     text = "\n".join(lines)
     # Keep the end: the final agreement and delivery talk matter most.
     return text[-MAX_TRANSCRIPT_CHARS:]
@@ -66,10 +61,11 @@ def _checks(report: AutoCheckReport, checklist: list[ChecklistItem]) -> str:
         if item.kind is ChecklistKind.AUTO:
             result = results.get(item.id)
             verdict = "passed" if result and result.passed else "failed"
-            evidence = _neutral(result.evidence) if result else ""
-            lines.append(f"- [{verdict}] {_neutral(item.description)} (evidence: {evidence})")
+            evidence = neutral_brackets(result.evidence) if result else ""
+            description = neutral_brackets(item.description)
+            lines.append(f"- [{verdict}] {description} (evidence: {evidence})")
         else:
-            lines.append(f"- [not machine-checked] {_neutral(item.description)}")
+            lines.append(f"- [not machine-checked] {neutral_brackets(item.description)}")
     if report.lighthouse is not None:
         lines.append(f"lighthouse: {report.lighthouse.model_dump_json()}")
     return "\n".join(lines)
@@ -85,11 +81,11 @@ def build_review_input(
     *,
     stack_ok: bool,
 ) -> str:
-    hidden = "\n".join(f"- {_neutral(gotcha)}" for gotcha in gotchas)
+    hidden = "\n".join(f"- {neutral_brackets(gotcha)}" for gotcha in gotchas)
     return "\n\n".join(
         [
-            f"<order>\nClient name: {_neutral(order.client_name)}\n"
-            f"Title: {_neutral(order.title)}\nBrief:\n{_neutral(order.brief)}\n"
+            f"<order>\nClient name: {neutral_brackets(order.client_name)}\n"
+            f"Title: {neutral_brackets(order.title)}\nBrief:\n{neutral_brackets(order.brief)}\n"
             f"Declared stack matches the order requirements: {'yes' if stack_ok else 'no'}\n"
             "</order>",
             f"<transcript>\n{_transcript(messages)}\n</transcript>",

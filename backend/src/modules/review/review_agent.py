@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import json
-import re
 from typing import cast
 
 from beartype import beartype
 from pydantic import ValidationError
 
 from src.core.llm import LLMClient, LLMMessage
+from src.core.llm_text import json_values
 from src.core.text import without_nul
 from src.modules.review.exceptions import ReviewOutputInvalid
 from src.modules.review.review_prompt import REVIEW_SYSTEM_PROMPT
@@ -19,7 +18,6 @@ from src.modules.review.schemas import (
 )
 
 MAX_REVIEW_TOKENS = 2048
-FENCED = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 
 
 def _clip_list(value: object) -> object:
@@ -49,19 +47,8 @@ def _validate(data: object) -> ReviewOutput | None:
 
 @beartype
 def parse_review_output(raw: str) -> ReviewOutput:
-    text = raw.strip()
-    fenced = FENCED.match(text)
-    if fenced:
-        text = fenced.group(1)
-    candidates = [text]
-    start, end = text.find("{"), text.rfind("}")
-    if start != -1 and end > start:
-        candidates.append(text[start : end + 1])
-    for candidate in candidates:
-        try:
-            parsed = _validate(json.loads(candidate, strict=False))
-        except ValueError:
-            continue
+    for value in json_values(raw):
+        parsed = _validate(value)
         if parsed is not None:
             return parsed
     raise ReviewOutputInvalid()

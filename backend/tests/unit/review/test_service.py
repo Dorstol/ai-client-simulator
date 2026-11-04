@@ -6,9 +6,11 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
+import src.worker  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.jobs.models import Job, JobStatus
+from src.core.jobs.processors import PROCESSOR_MAP
 from src.core.jobs.service import JobService
 from src.core.jobs.worker import Worker
 from src.modules.chat.models import MessageRole
@@ -443,9 +445,6 @@ async def test_review_prompt_keeps_checklist_out_of_stored_review_report(
 
 
 def test_worker_module_registers_review_processor() -> None:
-    import src.worker  # noqa: F401  # pyright: ignore[reportUnusedImport]
-    from src.core.jobs.processors import PROCESSOR_MAP
-
     assert PROCESSOR_MAP[REVIEW_DELIVERY_JOB] is ReviewDeliveryProcessor
 
 

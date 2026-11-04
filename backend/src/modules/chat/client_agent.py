@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import json
 import logging
-import re
 
 from beartype import beartype
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from src.core.config import settings
 from src.core.llm import LLMClient, LLMError, LLMMessage
+from src.core.llm_text import json_values, neutral_brackets
 from src.core.text import without_nul
 from src.modules.chat.models import Message, MessageRole
 from src.modules.chat.prompts import USER_TAG, build_client_system_prompt
@@ -25,10 +24,6 @@ MAX_HISTORY_CHARS = 24_000
 DEFAULT_DELAY_SECONDS = 60
 TERMS_STATUSES = frozenset({OrderStatus.NEGOTIATING, OrderStatus.AGREED})
 
-FENCED = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
-# Swapping every angle bracket (not stripping tags) means no tag of any spelling, nesting or
-# attribute form can be rebuilt inside the wrapper.
-NEUTRAL_BRACKETS = str.maketrans({"<": "‹", ">": "›"})
 INT = TypeAdapter(int)
 
 
@@ -39,7 +34,7 @@ class _RawReply(BaseModel):
 
 
 def _wrap_user(content: str) -> str:
-    return f"<{USER_TAG}>\n{content.translate(NEUTRAL_BRACKETS)}\n</{USER_TAG}>"
+    return f"<{USER_TAG}>\n{neutral_brackets(content)}\n</{USER_TAG}>"
 
 
 def _within_budget(history: list[Message], max_chars: int) -> list[Message]:
@@ -76,19 +71,10 @@ def _to_llm_messages(history: list[Message]) -> list[LLMMessage]:
 
 
 def _parse(raw: str) -> _RawReply | None:
-    text = raw.strip()
-    fenced = FENCED.match(text)
-    if fenced:
-        text = fenced.group(1)
-    candidates = [text]
-    start, end = text.find("{"), text.rfind("}")
-    if start != -1 and end > start:
-        candidates.append(text[start : end + 1])  # JSON wrapped in prose
-    for candidate in candidates:
+    for value in json_values(raw):
         try:
-            # strict=False tolerates literal newlines inside strings, a common model slip.
-            return _RawReply.model_validate(json.loads(candidate, strict=False))
-        except (ValueError, ValidationError):
+            return _RawReply.model_validate(value)
+        except ValidationError:
             continue
     return None
 
