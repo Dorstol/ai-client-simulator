@@ -1,6 +1,6 @@
 // @vitest-environment nuxt
 import { registerEndpoint } from '@nuxt/test-utils/runtime'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useApi } from '~/composables/useApi'
 import { ApiError } from '~/utils/api'
 
@@ -73,9 +73,37 @@ beforeEach(async () => {
 
 afterEach(() => {
   localStorage.clear()
+  vi.restoreAllMocks()
 })
 
 describe('useApi', () => {
+  it('still times out a request that carries its own abort signal', async () => {
+    storeTokens('access-1', 'refresh-1')
+    // $fetch ignores its own timeout when a signal is passed; the client adds a 15 s one.
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const raw = vi.spyOn(globalThis.$fetch, 'raw')
+    const caller = new AbortController()
+
+    await useApi('/orders/demo', { signal: caller.signal })
+
+    expect(timeout).toHaveBeenCalledWith(15_000)
+    const sent = raw.mock.calls[0]?.[1]?.signal
+    expect(sent).toBeInstanceOf(AbortSignal)
+    expect(sent).not.toBe(caller.signal)
+    expect(sent?.aborted).toBe(false)
+    caller.abort()
+    expect(sent?.aborted).toBe(true)
+  })
+
+  it('leaves a request without a signal to the fetch timeout', async () => {
+    storeTokens('access-1', 'refresh-1')
+    const raw = vi.spyOn(globalThis.$fetch, 'raw')
+
+    await useApi('/orders/demo')
+
+    expect(raw.mock.calls[0]?.[1]).toMatchObject({ timeout: 15_000, signal: undefined })
+  })
+
   it('sends the stored access token as a Bearer header', async () => {
     storeTokens('access-1', 'refresh-1')
 

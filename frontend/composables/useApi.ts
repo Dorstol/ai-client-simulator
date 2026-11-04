@@ -1,5 +1,6 @@
 import type { NuxtApp } from '#app'
 import { useCurrentUser } from '~/composables/useCurrentUser'
+import { withTimeout } from '~/utils/abort'
 import { createApiClient, type ApiClient, type ApiOptions, type Transport } from '~/utils/api'
 import { tokenStore } from '~/utils/tokens'
 
@@ -35,7 +36,7 @@ function createNuxtApiClient(nuxtApp: NuxtApp): ApiClient {
       body: body as Record<string, unknown> | undefined,
       query,
       headers,
-      signal,
+      signal: withTimeout(signal, REQUEST_TIMEOUT_MS),
       retry: 0,
       timeout: REQUEST_TIMEOUT_MS,
       ignoreResponseError: true,
