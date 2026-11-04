@@ -4,7 +4,7 @@ from beartype import beartype
 
 from src.core.config import settings
 from src.modules.library.models import LibraryOrder, Persona
-from src.modules.orders.models import Order
+from src.modules.orders.models import Order, OrderStatus
 
 USER_TAG = "freelancer_message"
 
@@ -37,6 +37,28 @@ PERSONA_BEHAVIOR: dict[Persona, str] = {
 def _money(cents: int) -> str:
     dollars, rest = divmod(cents, 100)
     return f"${dollars:,}" if rest == 0 else f"${dollars:,}.{rest:02d}"
+
+
+CONTRACT_STATUSES = frozenset({OrderStatus.AGREED, OrderStatus.IN_PROGRESS})
+
+
+def _contract_section(order: Order) -> str | None:
+    if order.status not in CONTRACT_STATUSES or order.agreed_price_cents is None:
+        return None
+    if order.deadline_at is not None:
+        deadline = f"{order.deadline_at.date().isoformat()} (UTC)"
+    else:
+        deadline = f"{order.agreed_deadline_days} days after the freelancer confirms the contract"
+    return (
+        "# Signed contract\n"
+        "You and the freelancer have signed this contract:\n"
+        f"- Total price: {_money(order.agreed_price_cents)}\n"
+        f"- Deadline: {deadline}\n"
+        f"- Scope: {order.agreed_scope or 'as agreed in this conversation'}\n"
+        "The price and the deadline can no longer change. If the freelancer asks for a deadline "
+        "extension, extra pay or a different price, politely decline and point to the contract. "
+        '"agreed_terms" must stay null: there is nothing left to agree on.'
+    )
 
 
 @beartype
@@ -89,4 +111,7 @@ def build_client_system_prompt(library_order: LibraryOrder, order: Order) -> str
         'then {"price_cents": <total price in US cents, e.g. 15000 for $150>, '
         '"deadline_days": <integer>, "scope": "<one sentence summarizing the agreed work>"}.',
     ]
+    contract = _contract_section(order)
+    if contract is not None:
+        sections.insert(-1, contract)
     return "\n\n".join(sections)
