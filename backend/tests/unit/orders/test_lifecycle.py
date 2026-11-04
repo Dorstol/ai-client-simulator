@@ -116,21 +116,24 @@ async def test_confirm_enqueues_all_lifecycle_jobs_with_dedupe_keys(
         assert job.input_data == {"order_id": str(order.id)}
 
 
-async def test_reminder_is_clamped_to_now_for_one_day_deadline(
+async def test_no_reminder_for_a_deadline_within_a_day(
     order_service: OrderService,
     db_session: AsyncSession,
     user_id: uuid.UUID,
     make_library_order: MakeLibraryOrder,
 ) -> None:
+    # A "deadline in 24 hours" email right after confirming says nothing new; the client's
+    # mid-way check-in still comes.
     order = await agreed_order(order_service, user_id, make_library_order, days=1)
 
     await order_service.confirm_agreement(order.id, user_id, now=NOW)
 
-    [reminder] = await jobs_of(db_session, "deadline_reminder")
-    assert reminder.run_at == NOW
+    assert await jobs_of(db_session, "deadline_reminder") == []
+    [check_in] = await jobs_of(db_session, "client_check_in")
+    assert check_in.run_at == NOW + timedelta(hours=12)
 
 
-async def test_reminder_is_clamped_for_sub_day_gap(
+async def test_reminder_runs_a_day_before_a_two_day_deadline(
     order_service: OrderService,
     db_session: AsyncSession,
     user_id: uuid.UUID,

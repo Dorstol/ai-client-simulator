@@ -119,10 +119,12 @@ class OrderService:
             await self._raise_stale(order_id, OrderStatus.IN_PROGRESS)
         library_order = await self.library_service.get(order.library_order_id)
         schedule = {
-            DEADLINE_REMINDER_JOB: max(deadline_at - REMINDER_LEAD, now),
             CLIENT_CHECK_IN_JOB: now + (deadline_at - now) / 2,
             ORDER_EXPIRE_JOB: deadline_at + timedelta(hours=settings.late_grace_hours),
         }
+        if deadline_at - now > REMINDER_LEAD:
+            # Within a day the reminder would arrive right after confirming and say nothing new.
+            schedule[DEADLINE_REMINDER_JOB] = deadline_at - REMINDER_LEAD
         if library_order.persona == Persona.CHANGES_REQUIREMENTS:
             schedule[REQUIREMENTS_CHANGE_JOB] = now + (deadline_at - now) * (
                 REQUIREMENTS_CHANGE_FRACTION
