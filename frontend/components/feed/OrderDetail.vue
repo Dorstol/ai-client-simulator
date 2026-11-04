@@ -110,7 +110,7 @@ async function apply(): Promise<void> {
 
       <div class="order-detail__body">
         <h2 :id="titleId" class="order-detail__title">{{ item.title }}</h2>
-        <p class="order-detail__brief">{{ item.description }}</p>
+        <p class="order-detail__brief">{{ item.brief }}</p>
         <ul class="order-detail__chips" :aria-label="t('feed.row.stacks')">
           <li v-for="stack in item.stacks" :key="stack" class="order-detail__chip">{{ stack }}</li>
         </ul>
@@ -303,6 +303,7 @@ async function apply(): Promise<void> {
   max-width: 60ch;
   font-size: var(--fs-18);
   line-height: 1.5;
+  white-space: pre-line;
 }
 
 .order-detail__chips {

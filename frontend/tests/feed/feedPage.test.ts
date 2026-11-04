@@ -203,6 +203,17 @@ describe('order panel and apply', () => {
     expect(panel.get('.order-detail__apply').text()).toBe('Apply')
   })
 
+  it('shows the full brief before applying, not just its first sentence', async () => {
+    const page = await openFirstOrder()
+
+    const brief = page.get('.order-detail__brief')
+    expect(brief.text()).toContain('The owner checks it on her phone first.')
+    expect(brief.text()).toBe(feedItem().brief)
+    expect(page.get('.order-detail').text()).toContain(
+      "This is the client's full brief. Anything unclear? Ask in the chat after you apply.",
+    )
+  })
+
   it.each([
     ['/en/feed', `/en/orders/${ORDER_ID}`, 'orders-id___en'],
     ['/ru/feed', `/ru/orders/${ORDER_ID}`, 'orders-id___ru'],
@@ -302,7 +313,7 @@ describe('feed page text', () => {
     server.apply = () => error(409, 'ORDER_PROFILE_REQUIRED')
     const item = feedItem()
     // Data values, plus the currency symbol that Intl puts next to the budget inputs.
-    const data = [item.title, item.description, ...item.stacks, '$']
+    const data = [item.title, item.brief, item.description, ...item.stacks, '$']
     const page = await mountFeed()
     await page.get('.feed-row__open').trigger('click')
     await page.get('.order-detail__apply').trigger('click')

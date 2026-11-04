@@ -7,6 +7,8 @@ export function feedItem(overrides: Partial<FeedItem> = {}): FeedItem {
     library_order_id: '0b9a5c1e-7d1f-4f3a-9a52-3c7e2d0f6a11',
     title: 'Landing page for Sunrise Bakery',
     description: 'One page with the menu, opening hours and a map.',
+    brief:
+      'One page with the menu, opening hours and a map.\nThe owner checks it on her phone first.',
     stacks: ['html', 'css', 'javascript'],
     difficulty: 'easy',
     budget_min_cents: 10_000,

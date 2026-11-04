@@ -22,6 +22,8 @@ export interface FeedItem {
   library_order_id: string
   title: string
   description: string
+  /** The client's full brief, exactly as the order will have it after applying. */
+  brief: string
   stacks: string[]
   difficulty: string
   budget_min_cents: number

@@ -147,7 +147,7 @@
       "budget": "Presupuesto",
       "deadline": "Plazo",
       "clockNote": "El reloj real empieza cuando acuerdas las condiciones con el cliente en el chat.",
-      "briefNote": "El brief completo del cliente se abre en la sala del pedido después de enviar tu propuesta.",
+      "briefNote": "Este es el brief completo del cliente. ¿Algo no está claro? Pregunta en el chat después de enviar tu propuesta.",
       "market": "Competencia"
     },
     "apply": {

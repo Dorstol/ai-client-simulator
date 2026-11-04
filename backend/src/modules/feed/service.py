@@ -104,6 +104,7 @@ class FeedService:
             library_order_id=entry.id,
             title=self.renderer.render(entry.title_template, entry.placeholders, seed),
             description=_describe(brief),
+            brief=brief,
             stacks=entry.stacks,
             difficulty=entry.difficulty.value,
             budget_min_cents=entry.budget_min_cents,

@@ -147,7 +147,7 @@
       "budget": "Budget",
       "deadline": "Deadline",
       "clockNote": "The real clock starts once you and the client agree on terms in the chat.",
-      "briefNote": "The client's full brief opens in the order room after you apply.",
+      "briefNote": "This is the client's full brief. Anything unclear? Ask in the chat after you apply.",
       "market": "Competition"
     },
     "apply": {

@@ -187,6 +187,24 @@ async def test_preview_title_equals_title_the_order_gets_at_apply_time(
     )
 
 
+async def test_full_brief_in_the_feed_equals_the_brief_the_order_gets_at_apply_time(
+    feed_service: FeedService,
+    order_service: OrderService,
+    make_user: MakeProfiledUser,
+    make_entry: MakeEntry,
+) -> None:
+    entry = await make_entry("brief")
+    # Several users, so the placeholder choice varies with the per-user seed.
+    for email in ("a@example.com", "b@example.com", "c@example.com", "d@example.com"):
+        user_id = await make_user(email=email)
+        [item] = await feed_service.list_for_user(user_id, NO_FILTERS, now=NOW)
+
+        order = await order_service.apply(user_id, entry.id, now=NOW)
+
+        assert item.brief == order.brief
+        assert item.brief.startswith(item.description)
+
+
 async def test_description_is_first_sentence_capped_at_160_chars(
     feed_service: FeedService, user_id: uuid.UUID, make_entry: MakeEntry
 ) -> None:

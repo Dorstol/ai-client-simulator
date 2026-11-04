@@ -22,6 +22,8 @@ class FeedItem(BaseSchema):
     library_order_id: uuid.UUID
     title: str
     description: str
+    # The same rendering (same per-user seed) as the order's brief after applying.
+    brief: str
     stacks: list[str]
     difficulty: str
     budget_min_cents: int

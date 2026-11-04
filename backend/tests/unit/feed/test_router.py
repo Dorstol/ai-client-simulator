@@ -45,6 +45,7 @@ async def test_feed_returns_simulated_items(client: AsyncClient, make_entry: Mak
     [item] = response.json()
     assert item["library_order_id"] == str(entry.id)
     assert item["simulated"] is True
+    assert item["brief"].startswith("We are ") and item["brief"].endswith("It must be fast.")
     assert {"response_count", "lowest_bid_cents", "viewers_now", "client_online"} <= set(
         item["competition"]
     )
