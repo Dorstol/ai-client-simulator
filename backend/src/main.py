@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from beartype import beartype
@@ -115,9 +117,15 @@ def render_llms_txt(application: FastAPI) -> str:
     return "\n".join(lines)
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+    settings.ensure_safe_to_run()
+    yield
+
+
 @beartype
 def create_app(env: str) -> FastAPI:
-    application = FastAPI(title="Freelance Simulator")
+    application = FastAPI(title="Freelance Simulator", lifespan=lifespan)
     register_exception_handlers(application)
     for router in (
         users_router,

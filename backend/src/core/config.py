@@ -5,6 +5,12 @@ from ipaddress import IPv4Network, IPv6Network, ip_network
 from pydantic import Field, computed_field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEFAULT_JWT_SECRET = "change-me-in-production"
+
+
+class InsecureSettings(RuntimeError):
+    pass
+
 
 def parse_networks(value: str) -> list[IPv4Network | IPv6Network]:
     return [ip_network(part.strip(), strict=False) for part in value.split(",") if part.strip()]
@@ -13,6 +19,7 @@ def parse_networks(value: str) -> list[IPv4Network | IPv6Network]:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    # "dev" relaxes the startup checks below and enables POST /billing/dev-upgrade.
     env: str = "prod"
 
     postgres_host: str = "localhost"
@@ -31,7 +38,7 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
     google_redirect_uri: str = "http://localhost:8000/api/v1/auth/google/callback"
-    jwt_secret_key: str = "change-me-in-production"
+    jwt_secret_key: str = DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
     refresh_token_expire_days: int = 30
@@ -80,6 +87,32 @@ class Settings(BaseSettings):
             raise ValueError("CHECKER_DENY_IPS has an empty entry")
         parse_networks(value)
         return value
+
+    def insecure_settings(self) -> list[str]:
+        """Settings a non-dev process must not run with."""
+        if self.env == "dev":
+            return []
+        problems: list[str] = []
+        if self.jwt_secret_key.strip() in ("", DEFAULT_JWT_SECRET):
+            problems.append("JWT_SECRET_KEY is empty or the default")
+        for name, value in (
+            ("ANTHROPIC_API_KEY", self.anthropic_api_key),
+            ("GOOGLE_CLIENT_ID", self.google_client_id),
+            ("GOOGLE_CLIENT_SECRET", self.google_client_secret),
+        ):
+            if not value.strip():
+                problems.append(f"{name} is empty")
+        return problems
+
+    def ensure_safe_to_run(self) -> None:
+        """Called when the API or the worker starts (not at import, so tests, migrations and the
+        library CLI keep working with local defaults)."""
+        problems = self.insecure_settings()
+        if problems:
+            raise InsecureSettings(
+                f"Refusing to start with ENV={self.env}: {'; '.join(problems)}. "
+                "Set real values, or ENV=dev for local development."
+            )
 
     @property
     def checker_deny_networks(self) -> list[IPv4Network | IPv6Network]:
