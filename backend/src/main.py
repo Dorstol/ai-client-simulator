@@ -107,17 +107,46 @@ def _content_lines(content: JsonDict, components: JsonDict, indent: str) -> list
     return lines
 
 
+GUIDE = """\
+## Authentication
+Sign in with Google: GET /api/v1/auth/google/login returns the Google URL; Google redirects to \
+GET /api/v1/auth/google/callback, which forwards `code` (or `error`) and `state` to the frontend; \
+POST /api/v1/auth/google/callback with `{"code": ...}` returns `{access_token, refresh_token}`. \
+Operations marked "Auth: `Authorization: Bearer <access_token>` required" need that header. \
+Access tokens are short-lived: on 401 TOKEN_INVALID call POST /api/v1/auth/refresh with \
+`{"refresh_token": ...}` once; it returns a new pair and the old refresh token stops working.
+
+## Errors
+Every error has the same JSON body: `{"detail": {"code": "<CODE>", "message": "<text>"}}`.
+- Codes are UPPER_SNAKE_CASE and prefixed by their domain (ORDER_, CHAT_, DELIVERY_, REVIEW_, \
+PORTFOLIO_, PROFILE_, FEED_, GOOGLE_, ...); branch on `code`, show `message` only as a fallback.
+- 422 VALIDATION_ERROR: the request does not match the schema; `detail.errors` lists \
+`{"loc": [...], "msg": "..."}` per problem.
+- 401 TOKEN_INVALID: missing, expired or revoked access token; call POST /api/v1/auth/refresh \
+once. 401 REFRESH_INVALID: sign in again.
+- 500 INTERNAL_ERROR: a server fault; retry later.
+"""
+
+
+def _auth_line(operation: JsonDict) -> str:
+    if operation.get("security"):
+        return "Auth: `Authorization: Bearer <access_token>` required"
+    return "Auth: none"
+
+
 @beartype
 def render_llms_txt(application: FastAPI) -> str:
     schema: JsonDict = application.openapi()
     components: JsonDict = schema.get("components", {}).get("schemas", {})
     lines = [f"# {schema['info']['title']}", "", "API documentation for LLM clients.", ""]
+    lines += [GUIDE, "# Operations", ""]
     for path, operations in schema["paths"].items():
         for method, operation in operations.items():
             lines.append(f"## {method.upper()} {path}")
             for text in (operation.get("summary"), operation.get("description")):
                 if text:
                     lines.append(text)
+            lines.append(_auth_line(operation))
             parameters = operation.get("parameters", [])
             if parameters:
                 lines += ["", "Parameters:"]
@@ -136,6 +165,10 @@ def render_llms_txt(application: FastAPI) -> str:
             if responses:
                 lines += ["", "Responses:"]
                 for status, response in responses.items():
+                    if status == "422":
+                        # OpenAPI shows FastAPI's default list; the handler sends the envelope.
+                        lines.append("- `422`: VALIDATION_ERROR envelope (see Errors)")
+                        continue
                     lines.append(f"- `{status}`: {response.get('description', '')}")
                     lines += _content_lines(response.get("content", {}), components, "  - ")
             lines.append("")
