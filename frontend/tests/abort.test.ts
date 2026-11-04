@@ -32,11 +32,14 @@ describe('withTimeout', () => {
   })
 
   it('keeps the caller signal where AbortSignal.any is missing', () => {
-    vi.spyOn(AbortSignal, 'any', 'get').mockReturnValue(
-      undefined as unknown as typeof AbortSignal.any,
-    )
-    const caller = new AbortController()
+    const original = AbortSignal.any
+    Object.defineProperty(AbortSignal, 'any', { value: undefined, configurable: true })
+    try {
+      const caller = new AbortController()
 
-    expect(withTimeout(caller.signal, 50)).toBe(caller.signal)
+      expect(withTimeout(caller.signal, 50)).toBe(caller.signal)
+    } finally {
+      Object.defineProperty(AbortSignal, 'any', { value: original, configurable: true })
+    }
   })
 })
