@@ -6,6 +6,7 @@ import {
   SPECIALTIES,
   STACK_SUGGESTIONS,
   addStacks,
+  PROFILE_LIMITS,
   emptyProfileForm,
   profileToForm,
   toProfileUpdate,
@@ -231,6 +232,7 @@ onMounted(() => {
           v-model="form.bio"
           name="bio"
           rows="4"
+          :maxlength="PROFILE_LIMITS.bio"
           class="profile__input profile__bio"
           aria-describedby="profile-bio-hint"
         />

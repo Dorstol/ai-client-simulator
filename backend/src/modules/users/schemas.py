@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.core.schemas import BaseSchema
 
@@ -16,11 +16,11 @@ class GoogleProfile(BaseModel):
 
 
 class GoogleCodeRequest(BaseSchema):
-    code: str
+    code: str = Field(min_length=1, max_length=2048)
 
 
 class RefreshRequest(BaseSchema):
-    refresh_token: str
+    refresh_token: str = Field(max_length=4096)
 
 
 class GoogleLoginResponse(BaseSchema):

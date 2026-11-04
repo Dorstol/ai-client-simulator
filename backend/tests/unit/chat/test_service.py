@@ -10,12 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.llm import LLMMessage
 from src.modules.chat.exceptions import ChatClosed, ChatLimitReached, MessageInvalid
 from src.modules.chat.models import Message, MessageRole
-from src.modules.chat.schemas import AgreedTerms
+from src.modules.chat.schemas import MAX_MESSAGE_CHARS, AgreedTerms
 from src.modules.chat.service import (
     APPLY_AGREED_TERMS_JOB,
     CLIENT_REPLY_JOB,
     MAX_CHAT_MESSAGES,
-    MAX_MESSAGE_CHARS,
     NOTIFY_CLIENT_MESSAGE_JOB,
     ChatService,
 )

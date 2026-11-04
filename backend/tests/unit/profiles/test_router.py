@@ -81,3 +81,28 @@ async def test_llms_txt_documents_profile() -> None:
         response = await c.get("/llms.txt")
 
     assert "/api/v1/profile" in response.text
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"stacks": [f"stack-{index}" for index in range(21)]},
+        {"stacks": ["x" * 51]},
+        {"bio": "b" * 2001},
+    ],
+    ids=["too-many-stacks", "stack-too-long", "bio-too-long"],
+)
+async def test_put_profile_rejects_oversized_fields(
+    client: AsyncClient, changes: dict[str, object]
+) -> None:
+    response = await client.put("/api/v1/profile", json=BODY | changes)
+
+    assert response.status_code == 422
+
+
+async def test_put_profile_accepts_fields_at_their_limits(client: AsyncClient) -> None:
+    body = BODY | {"stacks": [f"s{index}" + "x" * 40 for index in range(20)], "bio": "b" * 2000}
+
+    response = await client.put("/api/v1/profile", json=body)
+
+    assert response.status_code == 200

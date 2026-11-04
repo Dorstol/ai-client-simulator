@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   addStacks,
+  PROFILE_LIMITS,
   emptyProfileForm,
   profileToForm,
   toProfileUpdate,
@@ -64,6 +65,14 @@ describe('addStacks', () => {
 
   it('splits a comma-separated entry and skips blanks', () => {
     expect(addStacks([], 'vue, , Nuxt,vue')).toEqual(['vue', 'nuxt'])
+  })
+
+  it('respects the backend limits: at most 20 stacks of at most 50 characters', () => {
+    const twenty = Array.from({ length: 20 }, (_, index) => `s${index}`)
+    expect(addStacks(twenty, 'one-more')).toBe(twenty)
+    expect(addStacks(['html'], `${'x'.repeat(51)}, css`)).toEqual(['html', 'css'])
+    expect(addStacks(twenty.slice(0, 19), 'a, b')).toEqual([...twenty.slice(0, 19), 'a'])
+    expect(PROFILE_LIMITS).toEqual({ stacks: 20, stack: 50, bio: 2000 })
   })
 
   it('keeps the list unchanged for a blank entry', () => {

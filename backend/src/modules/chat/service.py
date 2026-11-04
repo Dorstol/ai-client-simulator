@@ -15,7 +15,7 @@ from src.modules.chat.client_agent import ClientAgent
 from src.modules.chat.exceptions import ChatClosed, ChatLimitReached, MessageInvalid
 from src.modules.chat.models import Message, MessageRole
 from src.modules.chat.repository import ChatRepository
-from src.modules.chat.schemas import AgreedTerms
+from src.modules.chat.schemas import MAX_MESSAGE_CHARS, AgreedTerms
 from src.modules.library.service import LibraryService
 from src.modules.orders.exceptions import InvalidOrderTransition
 from src.modules.orders.models import OrderStatus
@@ -24,7 +24,6 @@ from src.modules.orders.service import OrderService
 logger = logging.getLogger(__name__)
 
 MAX_CHAT_MESSAGES = settings.max_chat_messages
-MAX_MESSAGE_CHARS = 1500
 # Messages sent to the model per reply (plus the opening message); the agent also caps characters.
 MAX_HISTORY_MESSAGES = 40
 CLIENT_REPLY_JOB = "client_reply"

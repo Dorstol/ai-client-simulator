@@ -104,6 +104,28 @@ async def test_post_blank_message_is_422(client: AsyncClient, make_order: MakeOr
     assert response.json()["detail"]["code"] == "CHAT_MESSAGE_INVALID"
 
 
+async def test_slightly_long_message_gets_the_chat_error_code(
+    client: AsyncClient, make_order: MakeOrder
+) -> None:
+    order = await make_order(OrderStatus.NEGOTIATING)
+
+    response = await client.post(messages_url(order.id), json={"text": "x" * 1501})
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "CHAT_MESSAGE_INVALID"
+
+
+async def test_oversized_message_body_is_rejected_before_the_service(
+    client: AsyncClient, make_order: MakeOrder
+) -> None:
+    order = await make_order(OrderStatus.NEGOTIATING)
+
+    response = await client.post(messages_url(order.id), json={"text": "x" * 3001})
+
+    assert response.status_code == 422
+    assert "CHAT_MESSAGE_INVALID" not in response.text
+
+
 async def test_messages_require_auth(db_session: AsyncSession) -> None:
     async def override_session() -> AsyncIterator[AsyncSession]:
         yield db_session

@@ -73,9 +73,15 @@ export function profileToForm(profile: Profile): ProfileForm {
   }
 }
 
+/** Backend `profiles/schemas.py` MAX_STACKS, MAX_STACK_CHARS and MAX_BIO_CHARS. */
+export const PROFILE_LIMITS = { stacks: 20, stack: 50, bio: 2000 } as const
+
 /** Adds one or more comma-separated stacks, normalized the way the backend stores them. */
 export function addStacks(current: string[], raw: string): string[] {
-  const added = normalizeStackList(raw).filter((stack) => !current.includes(stack))
+  const room = PROFILE_LIMITS.stacks - current.length
+  const added = normalizeStackList(raw)
+    .filter((stack) => stack.length <= PROFILE_LIMITS.stack && !current.includes(stack))
+    .slice(0, Math.max(room, 0))
   return added.length > 0 ? [...current, ...added] : current
 }
 

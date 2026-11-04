@@ -120,3 +120,15 @@ async def test_refresh_with_bad_token_is_401(client: AsyncClient) -> None:
 
     assert response.status_code == 401
     assert response.json()["detail"]["code"] == "REFRESH_INVALID"
+
+
+async def test_post_callback_rejects_an_oversized_code(client: AsyncClient) -> None:
+    response = await client.post("/api/v1/auth/google/callback", json={"code": "c" * 2049})
+
+    assert response.status_code == 422
+
+
+async def test_refresh_rejects_an_oversized_token(client: AsyncClient) -> None:
+    response = await client.post("/api/v1/auth/refresh", json={"refresh_token": "t" * 4097})
+
+    assert response.status_code == 422

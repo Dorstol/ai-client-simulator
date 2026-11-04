@@ -71,6 +71,7 @@ describe('profile page', () => {
     expect(checked.element.value).toBe('junior_plus')
     expect(chips(page)).toEqual(['html', 'css'])
     expect(page.get<HTMLTextAreaElement>('textarea[name="bio"]').element.value).toBe(PROFILE.bio)
+    expect(page.get('textarea[name="bio"]').attributes('maxlength')).toBe('2000')
     expect(
       page.get<HTMLInputElement>('input[name="email_notifications"]').element.checked,
     ).toBe(false)
