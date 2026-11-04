@@ -9,6 +9,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from src.core.config import settings
 from src.core.llm import LLMClient, LLMError, LLMMessage
+from src.core.text import without_nul
 from src.modules.chat.models import Message, MessageRole
 from src.modules.chat.prompts import USER_TAG, build_client_system_prompt
 from src.modules.chat.schemas import AgreedTerms, ClientReply
@@ -134,7 +135,7 @@ class ClientAgent:
             max_tokens=MAX_REPLY_TOKENS,
         )
         parsed = _parse(raw)
-        text = (parsed.text if parsed else raw).strip()[:MAX_REPLY_CHARS].strip()
+        text = without_nul(parsed.text if parsed else raw).strip()[:MAX_REPLY_CHARS].strip()
         if not text:
             raise LLMError("The client reply was empty")
         return ClientReply(
@@ -159,4 +160,4 @@ class ClientAgent:
                 "Dropped agreed terms that are malformed or out of bounds order_id=%s", order.id
             )
             return None
-        return terms.model_copy(update={"scope": terms.scope.strip()})
+        return terms.model_copy(update={"scope": without_nul(terms.scope).strip()})

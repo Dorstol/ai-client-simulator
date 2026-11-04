@@ -66,6 +66,19 @@ async def test_deliver_returns_delivered_order(client: AsyncClient, make_order: 
     assert body["delivered_at"] is not None
 
 
+async def test_deliver_removes_nul_from_the_declared_stack(
+    client: AsyncClient, make_order: MakeOrder
+) -> None:
+    order = await make_order(now=datetime.now(UTC))
+
+    response = await client.post(
+        f"/api/v1/orders/{order.id}/deliver", json=PAYLOAD | {"declared_stack": "Vue\u0000, Nuxt"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["declared_stack"] == ["vue", "nuxt"]
+
+
 async def test_deliver_without_repo_url_is_accepted(
     client: AsyncClient, make_order: MakeOrder
 ) -> None:

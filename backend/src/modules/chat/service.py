@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.core.jobs.service import JobService
 from src.core.llm import get_llm_client
+from src.core.text import without_nul
 from src.modules.chat.client_agent import ClientAgent
 from src.modules.chat.exceptions import ChatClosed, ChatLimitReached, MessageInvalid
 from src.modules.chat.models import Message, MessageRole
@@ -63,7 +64,7 @@ class ChatService:
     async def send_user_message(
         self, order_id: uuid.UUID, user_id: uuid.UUID, text: str, *, now: datetime
     ) -> Message:
-        content = text.strip()
+        content = without_nul(text).strip()
         if not 1 <= len(content) <= MAX_MESSAGE_CHARS:
             raise MessageInvalid(MAX_MESSAGE_CHARS)
         order = await self.order_service.get(order_id, user_id)
@@ -160,18 +161,19 @@ class ChatService:
         created_at: datetime,
         idempotency_key: str | None,
     ) -> Message | None:
+        content = without_nul(text).strip()
         if idempotency_key is None:
             return await self.repository.create(
                 order_id=order_id,
                 role=role,
-                content=text.strip(),
+                content=content,
                 deliver_at=deliver_at,
                 created_at=created_at,
             )
         return await self.repository.create_keyed(
             order_id=order_id,
             role=role,
-            content=text.strip(),
+            content=content,
             deliver_at=deliver_at,
             created_at=created_at,
             idempotency_key=idempotency_key,

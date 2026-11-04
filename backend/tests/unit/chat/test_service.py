@@ -134,6 +134,26 @@ async def test_foreign_order_raises_order_not_found(
         await chat_service.visible_messages(order.id, stranger, now=NOW)
 
 
+async def test_nul_characters_are_removed_from_user_messages(
+    chat_service: ChatService, make_order: MakeOrder
+) -> None:
+    order = await make_order(OrderStatus.NEGOTIATING)
+
+    message = await send(chat_service, order, "Hi\x00 there\x00")
+
+    assert message.content == "Hi there"
+
+
+async def test_nul_characters_are_removed_from_client_messages(
+    chat_service: ChatService, make_order: MakeOrder
+) -> None:
+    order = await make_order(OrderStatus.IN_PROGRESS)
+
+    message = await chat_service.post_client_message(order.id, "Check\x00 in", now=NOW)
+
+    assert message.content == "Check in"
+
+
 def test_message_limit_is_1500_characters() -> None:
     assert MAX_MESSAGE_CHARS == 1500
 

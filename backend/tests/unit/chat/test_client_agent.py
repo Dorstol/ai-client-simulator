@@ -385,3 +385,11 @@ async def test_short_history_is_sent_whole(agent: ClientAgent, llm: AsyncMock) -
     )
 
     assert [m.role for m in sent_messages(llm)] == ["user", "assistant", "user"]
+
+
+async def test_nul_characters_are_removed_from_the_model_reply(
+    agent: ClientAgent, llm: AsyncMock
+) -> None:
+    text, _, _ = await reply_for(agent, llm, reply_json("Hi\x00 there"))
+
+    assert text == "Hi there"

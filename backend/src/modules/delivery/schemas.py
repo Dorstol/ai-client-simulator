@@ -4,7 +4,8 @@ from ipaddress import IPv4Address, IPv6Address
 
 from pydantic import Field, field_validator
 
-from src.core.schemas import BaseSchema
+from src.core.schemas import BaseSchema, CleanStr
+from src.core.text import without_nul
 from src.modules.library.schemas import ChecklistItem
 
 EVIDENCE_LIMIT = 300
@@ -12,7 +13,7 @@ EVIDENCE_LIMIT = 300
 
 class DeliveryCreate(BaseSchema):
     url: str = Field(max_length=2048)
-    declared_stack: str = Field(max_length=200)
+    declared_stack: CleanStr = Field(max_length=200)
     repo_url: str | None = Field(default=None, max_length=2048)
 
 
@@ -39,7 +40,7 @@ class CheckResult(BaseSchema):
     @field_validator("evidence", mode="before")
     @classmethod
     def _truncate_evidence(cls, value: object) -> str:
-        return str(value)[:EVIDENCE_LIMIT]
+        return without_nul(str(value))[:EVIDENCE_LIMIT]
 
 
 class LighthouseScores(BaseSchema):

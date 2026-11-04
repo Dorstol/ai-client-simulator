@@ -85,6 +85,13 @@ def test_check_result_truncates_evidence() -> None:
     assert len(result.evidence) == EVIDENCE_LIMIT == 300
 
 
+def test_check_result_removes_nul_from_page_evidence() -> None:
+    # Evidence is page text and is stored in JSONB, which cannot hold NUL.
+    result = CheckResult(id="x", passed=False, evidence="found\x00 text")
+
+    assert result.evidence == "found text"
+
+
 async def test_page_loads_passes_for_successful_document(page: Page) -> None:
     await serve(page, 200, "<p>ok</p>")
     await page.goto(FIXTURE_URL)

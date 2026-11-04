@@ -83,3 +83,14 @@ async def test_upsert_refreshes_updated_at_on_conflict(
     second = await profile_service.upsert(sample_user_id, make_update(bio="Changed"))
 
     assert second.updated_at > past
+
+
+async def test_upsert_removes_nul_characters_from_profile_text(
+    profile_service: ProfileService, sample_user_id: uuid.UUID
+) -> None:
+    profile = await profile_service.upsert(
+        sample_user_id, make_update(stacks=["py\x00thon"], bio="Hel\x00lo")
+    )
+
+    assert profile.stacks == ["python"]
+    assert profile.bio == "Hello"

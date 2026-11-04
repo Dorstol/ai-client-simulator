@@ -8,6 +8,7 @@ from beartype import beartype
 from pydantic import ValidationError
 
 from src.core.llm import LLMClient, LLMMessage
+from src.core.text import without_nul
 from src.modules.review.exceptions import ReviewOutputInvalid
 from src.modules.review.review_prompt import REVIEW_SYSTEM_PROMPT
 from src.modules.review.schemas import (
@@ -25,7 +26,7 @@ def _clip_list(value: object) -> object:
     if not isinstance(value, list):
         return value
     items = [
-        item.strip()[:MAX_ITEM_CHARS] if isinstance(item, str) else item
+        without_nul(item).strip()[:MAX_ITEM_CHARS] if isinstance(item, str) else item
         for item in cast(list[object], value)
     ]
     return items[:MAX_LIST_ITEMS]
@@ -39,7 +40,7 @@ def _validate(data: object) -> ReviewOutput | None:
     clipped["gaps"] = _clip_list(clipped.get("gaps"))
     text = clipped.get("review_text")
     if isinstance(text, str):
-        clipped["review_text"] = text.strip()[:MAX_REVIEW_CHARS]
+        clipped["review_text"] = without_nul(text).strip()[:MAX_REVIEW_CHARS]
     try:
         return ReviewOutput.model_validate(clipped)
     except ValidationError:

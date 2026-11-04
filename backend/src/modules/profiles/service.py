@@ -5,6 +5,7 @@ import uuid
 from beartype import beartype
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.text import without_nul
 from src.modules.profiles.exceptions import ProfileInvalid
 from src.modules.profiles.models import Profile
 from src.modules.profiles.repository import ProfileRepository
@@ -12,7 +13,7 @@ from src.modules.profiles.schemas import ProfileUpdate
 
 
 def normalize_stacks(stacks: list[str]) -> list[str]:
-    cleaned = (stack.strip().lower() for stack in stacks)
+    cleaned = (without_nul(stack).strip().lower() for stack in stacks)
     return list(dict.fromkeys(stack for stack in cleaned if stack))
 
 
@@ -34,7 +35,7 @@ class ProfileService:
             data.grade,
             data.specialty,
             stacks,
-            data.bio,
+            without_nul(data.bio),
             data.email_notifications,
         )
         await self.session.commit()

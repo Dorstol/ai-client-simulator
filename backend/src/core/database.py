@@ -6,7 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from src.core.config import settings
 
-engine = create_async_engine(settings.database_url)
+# Bound parameters carry chat text, tokens and emails: keep them out of logs and error text.
+engine = create_async_engine(settings.database_url, hide_parameters=True)
 session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
 

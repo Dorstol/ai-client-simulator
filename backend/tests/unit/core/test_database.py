@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.core.database import session_factory
+from src.core.database import engine, session_factory
 from src.core.models import Base
 
 
@@ -18,3 +18,8 @@ def test_base_metadata_has_naming_convention() -> None:
 
 def test_session_factory_keeps_loaded_objects_usable_after_commit() -> None:
     assert session_factory.kw["expire_on_commit"] is False
+
+
+def test_engine_keeps_bound_parameters_out_of_logs_and_errors() -> None:
+    # Parameters carry chat text, tokens and emails.
+    assert engine.sync_engine.hide_parameters is True
