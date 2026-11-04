@@ -59,6 +59,7 @@
     "errorDenied": "Google sign-in was cancelled. Start again when you're ready.",
     "errorRejected": "Google didn't confirm this sign-in; the link may have been used already. Start again from the sign-in page.",
     "errorNetwork": "Couldn't reach the server. Check your connection and start again.",
+    "errorState": "This sign-in didn't start in this browser tab, so it was stopped for your safety. Start again from the sign-in page.",
     "back": "Back to sign-in"
   },
   "home": {

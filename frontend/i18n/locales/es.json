@@ -59,6 +59,7 @@
     "errorDenied": "Se canceló el inicio de sesión con Google. Empieza de nuevo cuando quieras.",
     "errorRejected": "Google no confirmó este inicio de sesión; puede que el enlace ya se haya usado. Empieza de nuevo desde la página de inicio de sesión.",
     "errorNetwork": "No se pudo conectar con el servidor. Revisa tu conexión y empieza de nuevo.",
+    "errorState": "Este inicio de sesión no empezó en esta pestaña del navegador, así que lo detuvimos por tu seguridad. Empieza de nuevo desde la página de inicio de sesión.",
     "back": "Volver a iniciar sesión"
   },
   "home": {

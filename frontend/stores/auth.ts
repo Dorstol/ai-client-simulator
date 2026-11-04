@@ -1,6 +1,7 @@
 import { useApiClient } from '~/composables/useApi'
 import { useCurrentUser, type AuthUser } from '~/composables/useCurrentUser'
 import { ApiError } from '~/utils/api'
+import { createOAuthState, rememberOAuthState } from '~/utils/oauthState'
 import { isTokenPair, tokenStore } from '~/utils/tokens'
 
 export type AuthStatus = 'idle' | 'loading' | 'ready'
@@ -32,7 +33,13 @@ export function useAuthStore() {
   }
 
   async function signIn(): Promise<void> {
-    const { url } = await api.request<{ url: string }>('/auth/google/login', { auth: false })
+    // The callback page only exchanges a code that comes back with this tab's state (CSRF).
+    const state = createOAuthState()
+    rememberOAuthState(state)
+    const { url } = await api.request<{ url: string }>('/auth/google/login', {
+      auth: false,
+      query: { state },
+    })
     await nuxtApp.runWithContext(() => navigateTo(url, { external: true }))
   }
 

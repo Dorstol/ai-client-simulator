@@ -1,19 +1,29 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth'
 import { ApiError } from '~/utils/api'
+import { takeOAuthState } from '~/utils/oauthState'
 
-type Phase = 'pending' | 'missing' | 'denied' | 'rejected' | 'network'
+type Phase = 'pending' | 'missing' | 'denied' | 'rejected' | 'network' | 'state'
 
 const ERROR_KEYS: Record<Exclude<Phase, 'pending'>, string> = {
   missing: 'callback.errorMissingCode',
   denied: 'callback.errorDenied',
   rejected: 'callback.errorRejected',
   network: 'callback.errorNetwork',
+  state: 'callback.errorState',
+}
+
+// `error` values: Google's own (access_denied when consent is refused) and the backend's
+// missing_code; anything else is a sign-in Google did not confirm.
+const FORWARDED_ERRORS: Record<string, Phase> = {
+  access_denied: 'denied',
+  missing_code: 'missing',
 }
 
 const { t } = useI18n()
 const nuxtApp = useNuxtApp()
 const route = useRoute()
+const router = useRouter()
 const localePath = useLocalePath()
 const { completeLogin, isAuthenticated } = useAuthStore()
 const phase = ref<Phase>('pending')
@@ -21,10 +31,21 @@ const phase = ref<Phase>('pending')
 useHead(() => ({ title: t('callback.metaTitle') }))
 useSeoMeta({ robots: 'noindex' })
 
+const queryValue = (value: unknown): string => (typeof value === 'string' ? value : '')
+
 onMounted(async () => {
-  const code = typeof route.query.code === 'string' ? route.query.code : ''
-  if (route.query.error) {
-    phase.value = 'denied'
+  const code = queryValue(route.query.code)
+  const state = queryValue(route.query.state)
+  const error = queryValue(route.query.error)
+  const expected = takeOAuthState()
+  // Keep the one-time code out of the address bar and the history before using it.
+  await router.replace({ path: route.path, query: {}, hash: route.hash })
+  if (error) {
+    phase.value = FORWARDED_ERRORS[error] ?? 'rejected'
+    return
+  }
+  if (!expected || state !== expected) {
+    phase.value = 'state'
     return
   }
   if (!code) {

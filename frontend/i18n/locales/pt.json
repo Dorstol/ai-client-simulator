@@ -59,6 +59,7 @@
     "errorDenied": "O login com o Google foi cancelado. Comece de novo quando quiser.",
     "errorRejected": "O Google não confirmou este login; o link pode já ter sido usado. Comece de novo pela página de login.",
     "errorNetwork": "Não foi possível acessar o servidor. Verifique sua conexão e comece de novo.",
+    "errorState": "Este login não começou nesta aba do navegador, então foi interrompido para sua segurança. Comece de novo pela página de login.",
     "back": "Voltar para o login"
   },
   "home": {

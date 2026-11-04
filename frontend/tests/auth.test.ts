@@ -2,6 +2,7 @@
 import { mockNuxtImport, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '~/stores/auth'
+import { OAUTH_STATE_KEY } from '~/utils/oauthState'
 
 mockNuxtImport('navigateTo', (original) => vi.fn(original))
 
@@ -13,7 +14,13 @@ const USER = {
   locale: 'en',
 }
 
-const calls = { me: 0, logout: 0, exchange: [] as string[], locales: [] as string[] }
+const calls = {
+  me: 0,
+  logout: 0,
+  exchange: [] as string[],
+  locales: [] as string[],
+  loginStates: [] as (string | null)[],
+}
 let logoutStatus = 204
 let localeStatus = 200
 let savedLocale = 'en'
@@ -47,7 +54,10 @@ registerEndpoint('/api/v1/auth/me', {
 
 registerEndpoint('/api/v1/auth/google/login', {
   method: 'GET',
-  handler: () => json(200, { url: 'https://accounts.google.com/o/oauth2/auth?client_id=x' }),
+  handler: (event) => {
+    calls.loginStates.push(new URL(event.path, 'http://test').searchParams.get('state'))
+    return json(200, { url: 'https://accounts.google.com/o/oauth2/auth?client_id=x' })
+  },
 })
 
 registerEndpoint('/api/v1/auth/google/callback', {
@@ -80,7 +90,8 @@ function storeTokens(access: string, refresh: string): void {
 }
 
 beforeEach(async () => {
-  Object.assign(calls, { me: 0, logout: 0, exchange: [], locales: [] })
+  Object.assign(calls, { me: 0, logout: 0, exchange: [], locales: [], loginStates: [] })
+  sessionStorage.clear()
   logoutStatus = 204
   localeStatus = 200
   savedLocale = 'en'
@@ -217,6 +228,22 @@ describe('useAuthStore', () => {
       'https://accounts.google.com/o/oauth2/auth?client_id=x',
       { external: true },
     )
+  })
+
+  it('starts sign-in with a fresh random state kept in this tab', async () => {
+    vi.mocked(navigateTo)
+      .mockImplementationOnce(() => Promise.resolve())
+      .mockImplementationOnce(() => Promise.resolve())
+
+    await useAuthStore().signIn()
+    const first = sessionStorage.getItem(OAUTH_STATE_KEY)
+    await useAuthStore().signIn()
+    const second = sessionStorage.getItem(OAUTH_STATE_KEY)
+
+    expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(second).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(second).not.toBe(first)
+    expect(calls.loginStates).toEqual([first, second])
   })
 
   it('revokes the session on logout, clears local state and opens the login page', async () => {
