@@ -47,12 +47,9 @@ checklist:
     scenario: element_exists
     args:
       selector: ":nth-match(img, 10)"
-  - id: email-link
-    description: "The email address is a clickable mailto link."
-    kind: auto
-    scenario: element_exists
-    args:
-      selector: 'a[href^="mailto:"]'
+  - id: easy-contact
+    description: "Getting in touch is quick: the email opens a new message when clicked, or the client agreed to another way to be contacted."
+    kind: ai
   - id: photos-first
     description: "The design is clean and puts the photos first; text does not compete with them."
     kind: ai

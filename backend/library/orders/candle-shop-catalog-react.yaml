@@ -19,7 +19,7 @@ brief_template: |-
   - Vanilla Bourbon: $24
   - Fig & Black Pepper: $22
 
-  Each product card has a photo, the name, the price and an "Add to cart" button. In the header there should be a cart button that shows how many items are in the cart, like "Cart (2)". The cart lists the items with quantities you can change, the total, and a "Send order" button. For now, sending can just show a thank-you message.
+  Each product card has a photo, the name, the price and an "Add to cart" button. In the header there should be a cart button labelled "Cart (N)", with the number of items in the cart in brackets, for example "Cart (2)". The cart lists the items with quantities you can change, the total, and a "Send order" button. For now, sending can just show a thank-you message.
 
   It has to look lovely: my customers find me on Instagram, so phones come first.
 placeholders:

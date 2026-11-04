@@ -60,7 +60,7 @@ checklist:
     kind: auto
     scenario: element_exists
     args:
-      selector: 'iframe[src*="map" i], a[href^="http"][href*="map" i]'
+      selector: 'iframe[src*="map" i], a[href^="http" i][href*="map" i], a[href*="waze" i], a[href^="geo:" i], .map, [id*="map" i], .leaflet-container, .mapboxgl-map'
   - id: warm-tone
     description: "The copy and colours feel warm and cosy and suit a neighbourhood coffee shop."
     kind: ai

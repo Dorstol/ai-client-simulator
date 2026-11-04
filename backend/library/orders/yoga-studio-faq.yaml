@@ -20,7 +20,7 @@ brief_template: |-
   5. Can I cancel a booking? Yes, up to 6 hours before the class starts.
   6. Is there parking? There is free street parking after 6 pm and a paid car park two minutes away.
 
-  At the bottom, please add a small block with our address, our email and a button that opens our class schedule. It should feel calm and friendly and be easy to read on a phone.
+  At the bottom, please add a small block with our address, our email (people should be able to tap it to write to us) and a button that opens our class schedule. It should feel calm and friendly and be easy to read on a phone.
 placeholders:
   studio: ["Lotus Loft", "Breathe", "Sunrise Room", "Still Point"]
   district: ["Greenwich", "the harbour district", "Northgate", "the university quarter"]

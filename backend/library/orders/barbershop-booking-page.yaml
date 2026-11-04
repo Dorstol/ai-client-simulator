@@ -48,13 +48,13 @@ checklist:
     kind: auto
     scenario: element_exists
     args:
-      selector: 'form input[type="tel" i]'
+      selector: 'form input[type="tel" i], form input[inputmode="tel" i]'
   - id: service-picker
     description: "Clients pick the service from a list or options instead of typing it."
     kind: auto
     scenario: element_exists
     args:
-      selector: 'form select, form input[type="radio" i]'
+      selector: 'form select, form input[type="radio" i], form [role="radio"], form [role="listbox"]'
   - id: quick-form
     description: "The booking form is short, clearly labelled and quick to fill in on a phone."
     kind: ai

@@ -50,7 +50,7 @@ checklist:
     kind: auto
     scenario: click_changes_text
     args:
-      selector: 'button:has-text("Vegetarian"), [role="button"]:has-text("Vegetarian")'
+      selector: 'button:has-text("Vegetarian"), [role="button"]:has-text("Vegetarian"), [role="tab"]:has-text("Vegetarian"), label:has-text("Vegetarian")'
       text: "Lamb kofta"
       state: "hidden"
   - id: spicy-filter
@@ -58,7 +58,7 @@ checklist:
     kind: auto
     scenario: click_changes_text
     args:
-      selector: 'button:has-text("Spicy"), [role="button"]:has-text("Spicy")'
+      selector: 'button:has-text("Spicy"), [role="button"]:has-text("Spicy"), [role="tab"]:has-text("Spicy"), label:has-text("Spicy")'
       text: "Mushroom risotto"
       state: "hidden"
   - id: data-in-one-place

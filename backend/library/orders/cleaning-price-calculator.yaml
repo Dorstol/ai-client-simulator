@@ -49,7 +49,7 @@ checklist:
     kind: auto
     scenario: element_exists
     args:
-      selector: 'input[type="checkbox" i]'
+      selector: 'input[type="checkbox" i], [role="checkbox"], [role="switch"]'
   - id: tap-to-call
     description: "The phone number under the price is a tap-to-call link."
     kind: auto
