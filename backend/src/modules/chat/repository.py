@@ -141,6 +141,23 @@ class ChatRepository:
         )
         return await self.session.scalar(statement)
 
+    async def awaits_client_reply(self, order_id: uuid.UUID) -> bool:
+        """True when the latest user message has no client message after it."""
+        latest_user = (
+            select(Message.created_at)
+            .where(Message.order_id == order_id, Message.role == MessageRole.USER)
+            .order_by(Message.created_at.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        answered = exists().where(
+            Message.order_id == order_id,
+            Message.role == MessageRole.CLIENT,
+            Message.created_at > latest_user,
+        )
+        statement = select(latest_user.is_not(None) & ~answered)
+        return bool(await self.session.scalar(statement))
+
     async def has_later_user_message(self, message: Message) -> bool:
         statement = select(
             exists().where(

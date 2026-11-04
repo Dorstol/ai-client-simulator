@@ -40,7 +40,11 @@ class LifecycleService:
         self.user_service = user_service
 
     async def check_patience(self, order_id: uuid.UUID, now: datetime) -> datetime | None:
-        """Fail a silent negotiation; returns when to check again if the user wrote recently."""
+        """Fail a negotiation the user left silent; returns when to check again otherwise.
+
+        The user has client_patience_hours from their own last message or the client's last
+        reply, whichever is later. While the client owes a reply, the order never fails.
+        """
         order = await self._find(order_id)
         if order is None:
             return None
@@ -53,10 +57,19 @@ class LifecycleService:
             return None
         if order.status not in NEGOTIATION_STATUSES:
             return None
-        last = await self.chat_service.last_user_message_at(order_id) or order.created_at
-        due = last + timedelta(hours=settings.client_patience_hours)
+        patience = timedelta(hours=settings.client_patience_hours)
+        activity = [
+            order.created_at,
+            await self.chat_service.last_user_message_at(order_id),
+            await self.chat_service.last_client_message_at(order_id),
+        ]
+        due = max(moment for moment in activity if moment is not None) + patience
         if now < due:
             return due
+        if await self.chat_service.client_owes_reply(order_id):
+            # The user wrote last and the reply never came (its job failed): not their fault.
+            logger.warning("Client reply still owed, patience postponed order_id=%s", order_id)
+            return now + patience
         try:
             await self.order_service.transition(
                 order_id,

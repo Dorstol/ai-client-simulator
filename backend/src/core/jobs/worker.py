@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 Clock = Callable[[], datetime]
 Sleep = Callable[[float], Awaitable[None]]
+# Runs after a job is marked failed for good (retries exhausted or a NonRetryable error), for
+# example to alert ops; its own errors are logged and never affect the worker.
+ExhaustedHook = Callable[[Job, Exception], Awaitable[None]]
 
 
 def utc_now() -> datetime:
@@ -45,6 +48,7 @@ class Worker:
         error_backoff: float = 5.0,
         clock: Clock = utc_now,
         sleep: Sleep | None = None,
+        on_exhausted: ExhaustedHook | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.processors = processors
@@ -55,6 +59,7 @@ class Worker:
         self.poll_interval = poll_interval
         self.error_backoff = error_backoff
         self.clock = clock
+        self.on_exhausted = on_exhausted
         self._sleep: Sleep = sleep or self._wait_or_stop
         self._stopping = asyncio.Event()
 
@@ -198,3 +203,8 @@ class Worker:
                 job.error_message,
             )
         await session.commit()
+        if job.status == JobStatus.FAILED and self.on_exhausted is not None:
+            try:
+                await self.on_exhausted(job, error)
+            except Exception:
+                logger.exception("The on_exhausted hook failed job_id=%s", job.id)

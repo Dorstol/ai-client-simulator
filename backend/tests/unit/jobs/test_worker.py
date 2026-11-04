@@ -162,6 +162,59 @@ async def test_non_retryable_error_fails_the_job_at_once(
     assert str(job.id) in caplog.text
 
 
+async def test_on_exhausted_hook_runs_once_when_a_job_fails_for_good(
+    job_service: JobService, make_worker: WorkerFactory, clock: FakeClock
+) -> None:
+    job = await job_service.enqueue("permanent", {}, run_at=PAST)
+    exhausted: list[tuple[str, str]] = []
+
+    async def on_exhausted(failed: Job, error: Exception) -> None:
+        exhausted.append((failed.type, str(error)))
+
+    worker = make_worker({"permanent": NonRetryableProcessor}, on_exhausted=on_exhausted)
+
+    await run_at(worker, clock, NOW)
+
+    assert job.status == JobStatus.FAILED
+    assert exhausted == [("permanent", "the model refused")]
+
+
+async def test_on_exhausted_hook_errors_are_logged_not_raised(
+    job_service: JobService,
+    make_worker: WorkerFactory,
+    clock: FakeClock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    job = await job_service.enqueue("permanent", {}, run_at=PAST)
+
+    async def broken_alert(failed: Job, error: Exception) -> None:
+        raise RuntimeError("alert channel down")
+
+    worker = make_worker({"permanent": NonRetryableProcessor}, on_exhausted=broken_alert)
+
+    with caplog.at_level("ERROR"):
+        await run_at(worker, clock, NOW)
+
+    assert job.status == JobStatus.FAILED
+    assert "alert channel down" in caplog.text
+
+
+async def test_retried_job_does_not_call_the_on_exhausted_hook(
+    job_service: JobService, make_worker: WorkerFactory, clock: FakeClock
+) -> None:
+    await job_service.enqueue("fail", {}, run_at=PAST)
+    calls: list[Job] = []
+
+    async def on_exhausted(failed: Job, error: Exception) -> None:
+        calls.append(failed)
+
+    worker = make_worker({"fail": FailingProcessor}, on_exhausted=on_exhausted)
+
+    await run_at(worker, clock, NOW)
+
+    assert calls == []
+
+
 async def test_unknown_job_type_fails_with_clear_message(
     job_service: JobService, make_worker: WorkerFactory
 ) -> None:

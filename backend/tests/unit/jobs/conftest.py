@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.jobs.processors import BaseProcessor
 from src.core.jobs.repository import JobRepository
 from src.core.jobs.service import JobService
-from src.core.jobs.worker import Sleep, Worker
+from src.core.jobs.worker import ExhaustedHook, Sleep, Worker
 
 RETRY_INTERVALS = [10, 30, 60]
 START = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
@@ -41,6 +41,7 @@ class WorkerFactory:
         *,
         session_factory: Callable[[], AbstractAsyncContextManager[AsyncSession]] | None = None,
         sleep: Sleep | None = None,
+        on_exhausted: ExhaustedHook | None = None,
     ) -> Worker:
         return Worker(
             session_factory or self.session_factory,
@@ -51,6 +52,7 @@ class WorkerFactory:
             error_backoff=7.0,
             clock=self.clock,
             sleep=sleep,
+            on_exhausted=on_exhausted,
         )
 
 

@@ -120,6 +120,55 @@ async def test_patience_reenqueues_when_user_wrote_recently(
     assert second.input_data == {"order_id": str(order.id)}
 
 
+async def test_patience_waits_while_the_client_owes_a_reply(
+    db_session: AsyncSession,
+    chat_service: ChatService,
+    order_service: OrderService,
+    make_order: MakeOrder,
+    run_worker: RunWorker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    order = await make_order(OrderStatus.NEGOTIATING)
+    # The client reply job never produces a reply (run_worker stubs it out).
+    await chat_service.send_user_message(order.id, order.user_id, "Price?", now=NOW)
+
+    with freeze_time(NOW + PATIENCE), caplog.at_level("WARNING"):
+        await run_worker(NOW + PATIENCE)
+
+    assert (await order_service.get_by_id(order.id)).status == OrderStatus.NEGOTIATING
+    first, second = await jobs_of(db_session, "client_patience")
+    assert first.status == JobStatus.COMPLETED
+    assert second.status == JobStatus.QUEUED
+    assert second.run_at == NOW + 2 * PATIENCE
+    assert str(order.id) in caplog.text
+    assert [m.role for m in await chat_service.transcript(order.id)] == [MessageRole.USER]
+
+
+async def test_patience_counts_from_the_clients_reply(
+    chat_service: ChatService,
+    order_service: OrderService,
+    lifecycle_service: LifecycleService,
+    make_order: MakeOrder,
+) -> None:
+    order = await make_order(OrderStatus.NEGOTIATING)
+    await chat_service.send_user_message(order.id, order.user_id, "Price?", now=NOW)
+    reply = await chat_service.post_client_message(
+        order.id, "Around $150.", now=NOW + timedelta(minutes=1), delay_seconds=3600
+    )
+
+    assert await lifecycle_service.check_patience(order.id, NOW + PATIENCE) == (
+        reply.deliver_at + PATIENCE
+    )
+    assert (await order_service.get_by_id(order.id)).status == OrderStatus.NEGOTIATING
+
+    assert await lifecycle_service.check_patience(order.id, reply.deliver_at + PATIENCE) is None
+    failed = await order_service.get_by_id(order.id)
+    assert (failed.status, failed.fail_reason) == (
+        OrderStatus.FAILED,
+        FailReason.LOST_TO_COMPETITOR,
+    )
+
+
 async def test_patience_is_noop_for_in_progress_order(
     db_session: AsyncSession,
     order_service: OrderService,

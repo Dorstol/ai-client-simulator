@@ -144,6 +144,13 @@ class ChatService:
     async def last_user_message_at(self, order_id: uuid.UUID) -> datetime | None:
         return await self.repository.last_created_at(order_id, MessageRole.USER)
 
+    async def last_client_message_at(self, order_id: uuid.UUID) -> datetime | None:
+        """When the latest client message is (or will be) visible to the user."""
+        return await self.repository.latest_deliver_at(order_id, MessageRole.CLIENT)
+
+    async def client_owes_reply(self, order_id: uuid.UUID) -> bool:
+        return await self.repository.awaits_client_reply(order_id)
+
     async def _create(
         self,
         order_id: uuid.UUID,
