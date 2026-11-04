@@ -406,7 +406,8 @@ async def test_expire_after_grace_marks_expired(
     with freeze_time(when):
         await run_worker(when)
 
-    assert (await order_service.get_by_id(order.id)).status == OrderStatus.EXPIRED
+    expired = await order_service.get_by_id(order.id)
+    assert (expired.status, expired.fail_reason) == (OrderStatus.EXPIRED, FailReason.EXPIRED)
 
 
 @pytest.mark.parametrize("status", [OrderStatus.DELIVERED, OrderStatus.FAILED, OrderStatus.EXPIRED])

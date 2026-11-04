@@ -270,7 +270,8 @@ async def test_full_path_overdue_and_stack_mismatch_fails_order(
     assert refused.json()["detail"]["code"] == "DELIVERY_WINDOW_CLOSED"
     assert await status_of(api, abandoned_id) == "in_progress"
     await run_jobs(closed)
-    assert await status_of(api, abandoned_id) == "expired"
+    abandoned = (await api.get(f"/orders/{abandoned_id}")).json()
+    assert (abandoned["status"], abandoned["fail_reason"]) == ("expired", "expired")
     assert (await api.get(f"/orders/{abandoned_id}/review")).status_code == 404
 
     # Only the order that passed reached the portfolio and the public page.

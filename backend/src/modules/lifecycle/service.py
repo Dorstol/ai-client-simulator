@@ -111,7 +111,10 @@ class LifecycleService:
             return
         try:
             await self.order_service.transition(
-                order_id, OrderStatus.EXPIRED, expected_from={OrderStatus.IN_PROGRESS}
+                order_id,
+                OrderStatus.EXPIRED,
+                fail_reason=FailReason.EXPIRED,
+                expected_from={OrderStatus.IN_PROGRESS},
             )
         except InvalidOrderTransition:
             logger.warning("Order expiry lost a status race order_id=%s", order_id)

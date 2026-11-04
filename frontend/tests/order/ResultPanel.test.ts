@@ -145,8 +145,10 @@ describe('ResultPanel', () => {
     )
   })
 
-  it('explains an expired order', async () => {
-    const panel = await mountResult(order({ status: 'expired', deadline_at: '2026-11-05T12:00:00Z' }))
+  it.each([null, 'expired'] as const)('explains an expired order (fail_reason %s)', async (why) => {
+    const panel = await mountResult(
+      order({ status: 'expired', fail_reason: why, deadline_at: '2026-11-05T12:00:00Z' }),
+    )
 
     expect(panel.get('.result__title').text()).toBe('Order expired')
     expect(panel.get('.result__reason').text()).toBe(
