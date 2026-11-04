@@ -16,3 +16,19 @@ class AccessTokenInvalid(AppException):
 class GoogleAuthFailed(AppException):
     def __init__(self) -> None:
         super().__init__("GOOGLE_AUTH_FAILED", "Google rejected the authorization code", 400)
+
+
+class GoogleEmailUnverified(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            "GOOGLE_EMAIL_UNVERIFIED", "Verify the email address of your Google account first", 403
+        )
+
+
+class GoogleAccountConflict(AppException):
+    def __init__(self) -> None:
+        super().__init__(
+            "GOOGLE_ACCOUNT_CONFLICT",
+            "This email is already linked to a different Google account",
+            409,
+        )

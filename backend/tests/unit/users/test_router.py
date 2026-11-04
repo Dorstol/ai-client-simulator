@@ -10,6 +10,7 @@ from src.core.config import settings
 from src.core.database import get_session
 from src.main import app
 from src.modules.users.dependencies import get_google_client
+from src.modules.users.schemas import GoogleProfile
 
 
 @pytest.fixture
@@ -29,6 +30,51 @@ async def test_login_returns_google_url(client: AsyncClient) -> None:
 
     assert response.status_code == 200
     assert response.json()["url"].startswith("https://accounts.google.com/")
+
+
+async def test_login_passes_the_state_to_google(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/auth/google/login?state=abc_DEF-123")
+
+    assert response.status_code == 200
+    assert "state=abc_DEF-123" in response.json()["url"]
+
+
+@pytest.mark.parametrize("state", ["has space", "x" * 129, "semi;colon"])
+async def test_login_rejects_a_malformed_state(client: AsyncClient, state: str) -> None:
+    response = await client.get("/api/v1/auth/google/login", params={"state": state})
+
+    assert response.status_code == 422
+
+
+async def test_get_callback_forwards_a_denied_consent_to_the_frontend(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/auth/google/callback?error=access_denied&state=xyz")
+
+    assert response.status_code == 302
+    assert response.headers["location"] == (
+        f"{settings.frontend_url}/auth/google/callback?state=xyz&error=access_denied"
+    )
+
+
+async def test_get_callback_without_code_or_error_forwards_an_error(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/auth/google/callback")
+
+    assert response.status_code == 302
+    assert response.headers["location"] == (
+        f"{settings.frontend_url}/auth/google/callback?error=missing_code"
+    )
+
+
+async def test_post_callback_with_unverified_email_is_a_domain_error(
+    client: AsyncClient, google_client: AsyncMock
+) -> None:
+    google_client.fetch_profile.return_value = GoogleProfile(
+        id="g", email="ada@example.com", verified_email=False, name="Ada"
+    )
+
+    response = await client.post("/api/v1/auth/google/callback", json={"code": "abc"})
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "GOOGLE_EMAIL_UNVERIFIED"
 
 
 async def test_get_callback_redirects_to_frontend_with_code_and_state(

@@ -19,18 +19,35 @@ class UserRepository:
     async def upsert_by_email(
         self, email: str, name: str, picture: str | None, google_id: str
     ) -> User:
+        """Insert, or refresh name and picture of the row with this email; an existing row keeps
+        its google_id."""
         statement = (
             insert(User)
             .values(email=email, name=name, picture=picture, google_id=google_id)
             .on_conflict_do_update(
                 index_elements=[User.email],
-                set_={
-                    "name": name,
-                    "picture": picture,
-                    "google_id": google_id,
-                    "updated_at": func.now(),
-                },
+                set_={"name": name, "picture": picture, "updated_at": func.now()},
             )
+            .returning(User)
+            .execution_options(populate_existing=True)
+        )
+        user = (await self.session.scalars(statement)).one()
+        await self.session.flush()
+        return user
+
+    async def create(self, email: str, name: str, picture: str | None, google_id: str) -> User:
+        user = User(email=email, name=name, picture=picture, google_id=google_id)
+        self.session.add(user)
+        await self.session.flush()
+        return user
+
+    async def update_profile(
+        self, user_id: uuid.UUID, *, email: str, name: str, picture: str | None
+    ) -> User:
+        statement = (
+            update(User)
+            .where(User.id == user_id)
+            .values(email=email, name=name, picture=picture, updated_at=func.now())
             .returning(User)
             .execution_options(populate_existing=True)
         )
@@ -40,6 +57,12 @@ class UserRepository:
 
     async def get(self, user_id: uuid.UUID) -> User | None:
         return await self.session.get(User, user_id)
+
+    async def get_by_google_id(self, google_id: str) -> User | None:
+        return await self.session.scalar(select(User).where(User.google_id == google_id))
+
+    async def get_by_email(self, email: str) -> User | None:
+        return await self.session.scalar(select(User).where(User.email == email))
 
 
 @beartype

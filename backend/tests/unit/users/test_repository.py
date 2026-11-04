@@ -82,3 +82,31 @@ async def test_upsert_by_email_refreshes_updated_at_on_conflict(
     second = await user_repo.upsert_by_email("a@example.com", "A2", "pic", "g-1")
 
     assert second.updated_at > past
+
+
+async def test_create_and_find_by_google_id_and_email(user_repo: UserRepository) -> None:
+    user = await user_repo.create("a@example.com", "A", None, "g-1")
+
+    assert await user_repo.get_by_google_id("g-1") == user
+    assert await user_repo.get_by_email("a@example.com") == user
+    assert await user_repo.get_by_google_id("g-2") is None
+    assert await user_repo.get_by_email("b@example.com") is None
+
+
+async def test_upsert_by_email_never_repoints_the_google_id(user_repo: UserRepository) -> None:
+    first = await user_repo.upsert_by_email("a@example.com", "A", None, "g-1")
+
+    second = await user_repo.upsert_by_email("a@example.com", "A2", None, "g-other")
+
+    assert second.id == first.id
+    assert second.google_id == "g-1"
+
+
+async def test_update_profile_changes_email_name_and_picture(user_repo: UserRepository) -> None:
+    user = await user_repo.create("a@example.com", "A", None, "g-1")
+
+    updated = await user_repo.update_profile(
+        user.id, email="new@example.com", name="A2", picture="p"
+    )
+
+    assert (updated.email, updated.name, updated.picture) == ("new@example.com", "A2", "p")

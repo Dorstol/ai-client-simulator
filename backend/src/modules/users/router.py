@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import RedirectResponse
 
 from src.core.config import settings
@@ -19,17 +19,29 @@ from src.modules.users.service import AuthService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+STATE_PATTERN = r"^[A-Za-z0-9_-]+$"
+
 
 @router.get("/google/login", response_model=GoogleLoginResponse)
 async def google_login(
+    state: str | None = Query(default=None, max_length=128, pattern=STATE_PATTERN),
     auth_service: AuthService = Depends(get_auth_service),
 ) -> GoogleLoginResponse:
-    return GoogleLoginResponse(url=auth_service.google_login_url())
+    return GoogleLoginResponse(url=auth_service.google_login_url(state))
 
 
 @router.get("/google/callback", status_code=302, response_class=RedirectResponse)
-async def google_callback_redirect(code: str, state: str | None = None) -> RedirectResponse:
-    params = {"code": code} | ({"state": state} if state else {})
+async def google_callback_redirect(
+    code: str | None = Query(default=None, max_length=2048),
+    state: str | None = Query(default=None, max_length=128),
+    error: str | None = Query(default=None, max_length=64),
+) -> RedirectResponse:
+    """Google sends the user back here; the frontend callback page checks state and posts the
+    code, or shows the error (for example access_denied when consent was refused)."""
+    forwarded = {"code": code, "state": state, "error": error}
+    params = {key: value for key, value in forwarded.items() if value}
+    if not code and not error:
+        params["error"] = "missing_code"
     return RedirectResponse(
         f"{settings.frontend_url}/auth/google/callback?{urlencode(params)}", status_code=302
     )

@@ -10,6 +10,7 @@ from src.core.schemas import BaseSchema
 class GoogleProfile(BaseModel):
     id: str
     email: str
+    verified_email: bool = False
     name: str
     picture: str | None = None
 

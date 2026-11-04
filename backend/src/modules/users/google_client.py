@@ -55,6 +55,7 @@ class GoogleClient:
         return GoogleProfile(
             id=payload["id"],
             email=payload["email"],
+            verified_email=payload.get("verified_email") is True,
             name=payload.get("name") or payload["email"],
             picture=payload.get("picture"),
         )

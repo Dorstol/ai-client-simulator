@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -7,14 +8,22 @@ from urllib.parse import urlencode
 
 from beartype import beartype
 from jose import JWTError, jwt
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
-from src.modules.users.exceptions import AccessTokenInvalid, RefreshInvalid
+from src.modules.users.exceptions import (
+    AccessTokenInvalid,
+    GoogleAccountConflict,
+    GoogleEmailUnverified,
+    RefreshInvalid,
+)
 from src.modules.users.google_client import GoogleClient
 from src.modules.users.models import User
 from src.modules.users.repository import UserRepository, UserTokenRepository
-from src.modules.users.schemas import TokenPair
+from src.modules.users.schemas import GoogleProfile, TokenPair
+
+logger = logging.getLogger(__name__)
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/auth"
 TokenType = Literal["access", "refresh"]
@@ -44,7 +53,7 @@ class AuthService:
         self.tokens = token_repository
         self.google = google_client
 
-    def google_login_url(self) -> str:
+    def google_login_url(self, state: str | None = None) -> str:
         params = {
             "client_id": settings.google_client_id,
             "redirect_uri": settings.google_redirect_uri,
@@ -52,14 +61,14 @@ class AuthService:
             "scope": "openid email profile",
             "access_type": "offline",
             "prompt": "select_account",
-        }
+        } | ({"state": state} if state else {})
         return f"{GOOGLE_AUTH_URL}?{urlencode(params)}"
 
     async def exchange_code(self, code: str) -> TokenPair:
         profile = await self.google.fetch_profile(code)
-        user = await self.users.upsert_by_email(
-            profile.email, profile.name, profile.picture, profile.id
-        )
+        if not profile.verified_email:
+            raise GoogleEmailUnverified()
+        user = await self._sign_in(profile)
         pair, access_exp, refresh_exp = self._issue(user.email)
         await self.tokens.create(
             user.id, pair.access_token, access_exp, pair.refresh_token, refresh_exp
@@ -74,7 +83,11 @@ class AuthService:
             raise RefreshInvalid()
         if stored.refresh_token_expires_at <= datetime.now(UTC):
             raise RefreshInvalid()
-        pair, access_exp, refresh_exp = self._issue(email)
+        user = await self.users.get(stored.user_id)
+        if user is None:
+            raise RefreshInvalid()
+        # The user's current email: it may have changed at a later sign-in.
+        pair, access_exp, refresh_exp = self._issue(user.email)
         rotated = await self.tokens.rotate_if_current(
             refresh_token, pair.access_token, access_exp, pair.refresh_token, refresh_exp
         )
@@ -92,6 +105,42 @@ class AuthService:
         if user is None or user.email != email:
             raise AccessTokenInvalid()
         return user
+
+    async def _sign_in(self, profile: GoogleProfile) -> User:
+        """The Google account id is the identity; the email only finds rows to protect."""
+        user = await self.users.get_by_google_id(profile.id)
+        if user is None:
+            return await self._first_sign_in(profile)
+        email = profile.email
+        if email != user.email:
+            holder = await self.users.get_by_email(email)
+            if holder is not None:
+                logger.warning(
+                    "Google email now belongs to another account; keeping the old email "
+                    "user_id=%s other_user_id=%s",
+                    user.id,
+                    holder.id,
+                )
+                email = user.email
+        return await self.users.update_profile(
+            user.id, email=email, name=profile.name, picture=profile.picture
+        )
+
+    async def _first_sign_in(self, profile: GoogleProfile) -> User:
+        if await self.users.get_by_email(profile.email) is not None:
+            # Same email, different Google account: never re-point the existing row.
+            raise GoogleAccountConflict()
+        try:
+            async with self.session.begin_nested():
+                return await self.users.create(
+                    profile.email, profile.name, profile.picture, profile.id
+                )
+        except IntegrityError:
+            # A concurrent first sign-in created the row; use it if it is this account.
+            existing = await self.users.get_by_google_id(profile.id)
+            if existing is None:
+                raise GoogleAccountConflict() from None
+            return existing
 
     async def logout(self, user_id: uuid.UUID) -> None:
         await self.tokens.delete_for_user(user_id)

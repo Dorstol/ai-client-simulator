@@ -5,7 +5,13 @@ import pytest
 from src.modules.users.exceptions import GoogleAuthFailed
 from src.modules.users.google_client import GoogleClient
 
-PROFILE = {"id": "g1", "email": "a@example.com", "name": "A", "picture": "http://p"}
+PROFILE: dict[str, object] = {
+    "id": "g1",
+    "email": "a@example.com",
+    "verified_email": True,
+    "name": "A",
+    "picture": "http://p",
+}
 
 
 def _client(handler: httpx.MockTransport) -> GoogleClient:
@@ -31,6 +37,21 @@ async def test_fetch_profile_success() -> None:
     profile = await _client(transport).fetch_profile("code")
 
     assert (profile.id, profile.email, profile.name) == ("g1", "a@example.com", "A")
+    assert profile.verified_email is True
+
+
+@pytest.mark.parametrize("verified", [False, None, "true"], ids=["false", "missing", "string"])
+async def test_fetch_profile_treats_anything_but_true_as_unverified(verified: object) -> None:
+    payload = {key: value for key, value in PROFILE.items() if key != "verified_email"}
+    if verified is not None:
+        payload["verified_email"] = verified
+    transport = _ok_handler(
+        httpx.Response(200, json={"access_token": "t"}), httpx.Response(200, json=payload)
+    )
+
+    profile = await _client(transport).fetch_profile("code")
+
+    assert profile.verified_email is False
 
 
 @pytest.mark.parametrize(

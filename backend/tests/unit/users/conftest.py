@@ -13,7 +13,11 @@ from src.modules.users.service import AuthService, UserService
 @pytest.fixture
 def google_profile() -> GoogleProfile:
     return GoogleProfile(
-        id="google-123", email="ada@example.com", name="Ada", picture="https://pic/1.png"
+        id="google-123",
+        email="ada@example.com",
+        verified_email=True,
+        name="Ada",
+        picture="https://pic/1.png",
     )
 
 

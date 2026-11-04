@@ -52,7 +52,9 @@ REPLY_DELAY_SECONDS = min(
 )
 MAX_JOBS_PER_RUN = 50
 
-GOOGLE_PROFILE = GoogleProfile(id="google-ada", email="ada@example.com", name="Ada Lovelace")
+GOOGLE_PROFILE = GoogleProfile(
+    id="google-ada", email="ada@example.com", verified_email=True, name="Ada Lovelace"
+)
 PROFILE: dict[str, object] = {
     "grade": "junior",
     "specialty": "web_developer",
