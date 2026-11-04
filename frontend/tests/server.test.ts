@@ -1,7 +1,7 @@
-import { createServer, type IncomingMessage } from 'node:http'
+import { createServer, request as httpRequest, type IncomingMessage } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
-import { fetch, setup } from '@nuxt/test-utils/e2e'
+import { fetch, setup, url } from '@nuxt/test-utils/e2e'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
 interface UpstreamRequest {
@@ -151,6 +151,32 @@ describe('API proxy', () => {
       { method: 'GET', url: '/api/v1/auth/me?probe=1', authorization: 'Bearer access-1', body: '' },
     ])
   })
+
+  it.each(['/api/v1/../../internal', '/api/v1/%2e%2e/%2E%2E/internal', '/api/v1/orders/..%2f..%2f'])(
+    'refuses the dot-segment path %s without calling the backend',
+    async (path) => {
+      // A raw request: fetch would normalize the dot segments before sending.
+      const target = new URL(url('/'))
+      const { status, body } = await new Promise<{ status: number; body: string }>(
+        (resolve, reject) => {
+          const outgoing = httpRequest(
+            { host: target.hostname, port: target.port, path, method: 'GET' },
+            async (response) => {
+              resolve({ status: response.statusCode ?? 0, body: await readBody(response) })
+            },
+          )
+          outgoing.on('error', reject)
+          outgoing.end()
+        },
+      )
+
+      expect(status).toBe(400)
+      expect(JSON.parse(body)).toEqual({
+        detail: { code: 'INVALID_PATH', message: 'The request path is not allowed' },
+      })
+      expect(received).toEqual([])
+    },
+  )
 
   it('forwards a JSON body', async () => {
     const response = await fetch('/api/v1/auth/refresh', {
