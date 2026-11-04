@@ -17,7 +17,7 @@ from src.modules.chat.repository import ChatRepository
 from src.modules.chat.schemas import AgreedTerms
 from src.modules.library.service import LibraryService
 from src.modules.orders.exceptions import InvalidOrderTransition
-from src.modules.orders.models import Order, OrderStatus
+from src.modules.orders.models import OrderStatus
 from src.modules.orders.service import OrderService
 
 logger = logging.getLogger(__name__)
@@ -26,6 +26,7 @@ MAX_CHAT_MESSAGES = settings.max_chat_messages
 MAX_MESSAGE_CHARS = 4000
 CLIENT_REPLY_JOB = "client_reply"
 NOTIFY_CLIENT_MESSAGE_JOB = "notify_client_message"
+APPLY_AGREED_TERMS_JOB = "apply_agreed_terms"
 OPEN_STATUSES = frozenset(
     {OrderStatus.APPLIED, OrderStatus.NEGOTIATING, OrderStatus.AGREED, OrderStatus.IN_PROGRESS}
 )
@@ -208,7 +209,7 @@ class ChatService:
         history = await self.repository.history_until(trigger)
         # Reads only: end the transaction so the connection is not idle in transaction during the
         # LLM call. Sessions use expire_on_commit=False, so the loaded objects stay usable; the
-        # reply, its notification and the terms are still written in one transaction below.
+        # reply, its notification and the terms job are still written in one transaction below.
         await self.session.commit()
         reply = await self.agent.reply(order, library_order, history)
         deliver_at = await self._client_deliver_at(
@@ -225,11 +226,40 @@ class ChatService:
             # A concurrent run stored the reply first; its transaction owns the side effects.
             return await self.repository.find_reply(trigger.id)
         await self._enqueue_notification(message)
-        if reply.agreed_terms is None:
-            await self.session.commit()
-        else:
-            await self._record_terms(order, reply.agreed_terms)
+        if reply.agreed_terms is not None:
+            # The deal lands on the order when the client's message saying so becomes visible.
+            await self.job_service.enqueue(
+                APPLY_AGREED_TERMS_JOB,
+                {
+                    "order_id": str(order_id),
+                    "user_id": str(order.user_id),
+                    "message_id": str(message.id),
+                    "terms": reply.agreed_terms.model_dump(mode="json"),
+                },
+                run_at=message.deliver_at,
+                dedupe_key=f"terms:{message.id}",
+                commit=False,
+            )
+        await self.session.commit()
         return message
+
+    async def apply_agreed_terms(
+        self, order_id: uuid.UUID, user_id: uuid.UUID, terms: AgreedTerms
+    ) -> bool:
+        """Record terms the client agreed to; False when the order has moved on meanwhile."""
+        try:
+            await self.order_service.record_terms(
+                order_id,
+                user_id,
+                price_cents=terms.price_cents,
+                deadline_days=terms.deadline_days,
+                scope=terms.scope,
+            )
+        except InvalidOrderTransition:
+            logger.warning("Agreed terms ignored, order status changed order_id=%s", order_id)
+            await self.session.commit()
+            return False
+        return True
 
     async def _open_negotiation(self, order_id: uuid.UUID, user_id: uuid.UUID) -> None:
         try:
@@ -240,19 +270,6 @@ class ChatService:
             if current.status not in OPEN_STATUSES:
                 await self.session.rollback()
                 raise ChatClosed() from None
-            await self.session.commit()
-
-    async def _record_terms(self, order: Order, terms: AgreedTerms) -> None:
-        try:
-            await self.order_service.record_terms(
-                order.id,
-                order.user_id,
-                price_cents=terms.price_cents,
-                deadline_days=terms.deadline_days,
-                scope=terms.scope,
-            )
-        except InvalidOrderTransition:
-            logger.warning("Agreed terms ignored, order status changed order_id=%s", order.id)
             await self.session.commit()
 
     async def _client_deliver_at(self, order_id: uuid.UUID, earliest: datetime) -> datetime:

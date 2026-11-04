@@ -148,9 +148,14 @@ async def test_full_path_from_profile_to_public_portfolio(
     clock.move_to(replied_at - timedelta(seconds=1))
     assert await visible(api, order_id) == [("user", PITCH)]
     outbox.send.assert_not_awaited()
+    # The deal is not on the order before the client's message saying so can be read.
+    assert await run_jobs(replied_at - timedelta(seconds=1)) == 0
+    assert await status_of(api, order_id) == "negotiating"
+    assert (await api.post(f"/orders/{order_id}/confirm")).status_code == 409
     clock.move_to(replied_at)
     assert await visible(api, order_id) == [("user", PITCH), ("client", DEAL)]
-    assert await run_jobs(replied_at) == 1
+    assert await run_jobs(replied_at) == 2  # the email and the agreed terms
+    assert await status_of(api, order_id) == "agreed"
     outbox.send.assert_awaited_once()
     assert outbox.send.await_args.args[0] == GOOGLE_PROFILE.email
 

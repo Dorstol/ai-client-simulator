@@ -10,7 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.llm import LLMMessage
 from src.modules.chat.exceptions import ChatClosed, ChatLimitReached, MessageInvalid
 from src.modules.chat.models import Message, MessageRole
+from src.modules.chat.schemas import AgreedTerms
 from src.modules.chat.service import (
+    APPLY_AGREED_TERMS_JOB,
     CLIENT_REPLY_JOB,
     MAX_CHAT_MESSAGES,
     MAX_MESSAGE_CHARS,
@@ -278,7 +280,7 @@ async def test_llm_is_called_outside_a_database_transaction(
     assert open_during_call == [False]
     assert reply is not None
     assert not db_session.in_transaction()
-    assert (await order_service.get(order.id, order.user_id)).status == OrderStatus.AGREED
+    assert len(await jobs_of_type(db_session, APPLY_AGREED_TERMS_JOB)) == 1
 
 
 async def test_generating_twice_for_the_same_message_creates_one_reply(
@@ -362,19 +364,46 @@ async def test_client_replies_never_overtake_earlier_client_messages(
     assert [m.id for m in visible][-2:] == [slow.id, reply.id]
 
 
-async def test_terms_within_bounds_are_recorded_and_order_becomes_agreed(
+async def test_terms_within_bounds_wait_for_the_deal_message_to_be_visible(
     chat_service: ChatService,
     order_service: OrderService,
+    db_session: AsyncSession,
     llm: AsyncMock,
     make_order: MakeOrder,
 ) -> None:
     order = await make_order(OrderStatus.APPLIED)
     trigger = await send(chat_service, order, "Deal: $150, 6 days, landing + booking form")
-    llm.complete.return_value = reply_json("Deal!", agreed_terms=IN_BOUNDS_TERMS)
+    llm.complete.return_value = reply_json("Deal!", delay_seconds=600, agreed_terms=IN_BOUNDS_TERMS)
 
     reply = await generate(chat_service, order, trigger, at=timedelta(seconds=5))
 
     assert reply is not None
+    pending = await order_service.get(order.id, order.user_id)
+    assert pending.status == OrderStatus.NEGOTIATING
+    assert pending.agreed_price_cents is None
+    [job] = await jobs_of_type(db_session, APPLY_AGREED_TERMS_JOB)
+    assert job.run_at == reply.deliver_at == NOW + timedelta(seconds=605)
+    assert job.dedupe_key == f"terms:{reply.id}"
+    assert job.input_data == {
+        "order_id": str(order.id),
+        "user_id": str(order.user_id),
+        "message_id": str(reply.id),
+        "terms": IN_BOUNDS_TERMS,
+    }
+
+
+async def test_applying_agreed_terms_makes_the_order_agreed(
+    chat_service: ChatService,
+    order_service: OrderService,
+    make_order: MakeOrder,
+) -> None:
+    order = await make_order(OrderStatus.NEGOTIATING)
+
+    applied = await chat_service.apply_agreed_terms(
+        order.id, order.user_id, AgreedTerms.model_validate(IN_BOUNDS_TERMS)
+    )
+
+    assert applied is True
     agreed = await order_service.get(order.id, order.user_id)
     assert agreed.status == OrderStatus.AGREED
     assert (agreed.agreed_price_cents, agreed.agreed_deadline_days, agreed.agreed_scope) == (
@@ -384,9 +413,26 @@ async def test_terms_within_bounds_are_recorded_and_order_becomes_agreed(
     )
 
 
+async def test_applying_agreed_terms_twice_is_idempotent(
+    chat_service: ChatService,
+    order_service: OrderService,
+    make_order: MakeOrder,
+) -> None:
+    order = await make_order(OrderStatus.NEGOTIATING)
+    terms = AgreedTerms.model_validate(IN_BOUNDS_TERMS)
+
+    await chat_service.apply_agreed_terms(order.id, order.user_id, terms)
+    again = await chat_service.apply_agreed_terms(order.id, order.user_id, terms)
+
+    assert again is True
+    agreed = await order_service.get(order.id, order.user_id)
+    assert (agreed.status, agreed.agreed_price_cents) == (OrderStatus.AGREED, 15000)
+
+
 async def test_terms_outside_bounds_are_ignored(
     chat_service: ChatService,
     order_service: OrderService,
+    db_session: AsyncSession,
     llm: AsyncMock,
     make_order: MakeOrder,
 ) -> None:
@@ -402,9 +448,10 @@ async def test_terms_outside_bounds_are_ignored(
     unchanged = await order_service.get(order.id, order.user_id)
     assert unchanged.status == OrderStatus.NEGOTIATING
     assert unchanged.agreed_price_cents is None
+    assert await jobs_of_type(db_session, APPLY_AGREED_TERMS_JOB) == []
 
 
-async def test_stale_status_when_recording_terms_is_ignored_and_reply_kept(
+async def test_stale_status_when_applying_terms_is_ignored_and_reply_kept(
     chat_service: ChatService,
     order_service: OrderService,
     db_session: AsyncSession,
@@ -414,21 +461,21 @@ async def test_stale_status_when_recording_terms_is_ignored_and_reply_kept(
 ) -> None:
     order = await make_order(OrderStatus.NEGOTIATING)
     trigger = await send(chat_service, order)
-
-    async def expire_while_thinking(*_: object, **__: object) -> str:
-        await db_session.execute(
-            update(Order)
-            .where(Order.id == order.id)
-            .values(status=OrderStatus.EXPIRED)
-            .execution_options(synchronize_session=False)
-        )
-        return reply_json("Deal!", agreed_terms=IN_BOUNDS_TERMS)
-
-    llm.complete.side_effect = expire_while_thinking
+    llm.complete.return_value = reply_json("Deal!", agreed_terms=IN_BOUNDS_TERMS)
+    reply = await generate(chat_service, order, trigger, at=timedelta(seconds=5))
+    await db_session.execute(
+        update(Order)
+        .where(Order.id == order.id)
+        .values(status=OrderStatus.EXPIRED)
+        .execution_options(synchronize_session=False)
+    )
 
     with caplog.at_level("WARNING"):
-        reply = await generate(chat_service, order, trigger, at=timedelta(seconds=5))
+        applied = await chat_service.apply_agreed_terms(
+            order.id, order.user_id, AgreedTerms.model_validate(IN_BOUNDS_TERMS)
+        )
 
+    assert applied is False
     assert reply is not None
     assert [m.id for m in await chat_service.transcript(order.id)] == [trigger.id, reply.id]
     fresh = await order_service.get(order.id, order.user_id)
@@ -439,6 +486,7 @@ async def test_stale_status_when_recording_terms_is_ignored_and_reply_kept(
 async def test_injection_message_cannot_surface_checklist(
     chat_service: ChatService,
     order_service: OrderService,
+    db_session: AsyncSession,
     llm: AsyncMock,
     make_order: MakeOrder,
 ) -> None:
@@ -463,6 +511,7 @@ async def test_injection_message_cannot_surface_checklist(
     fresh = await order_service.get(order.id, order.user_id)
     assert fresh.status == OrderStatus.NEGOTIATING
     assert fresh.agreed_price_cents is None
+    assert await jobs_of_type(db_session, APPLY_AGREED_TERMS_JOB) == []
 
 
 async def test_reply_for_unknown_message_is_skipped(

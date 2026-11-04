@@ -25,6 +25,13 @@ class ClientReplyJobInput(BaseSchema):
     user_id: uuid.UUID
 
 
+class ApplyAgreedTermsJobInput(BaseSchema):
+    order_id: uuid.UUID
+    user_id: uuid.UUID
+    message_id: uuid.UUID
+    terms: AgreedTerms
+
+
 class MessageCreate(BaseSchema):
     text: str
 
