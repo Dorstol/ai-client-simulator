@@ -42,6 +42,7 @@ class WorkerFactory:
         session_factory: Callable[[], AbstractAsyncContextManager[AsyncSession]] | None = None,
         sleep: Sleep | None = None,
         on_exhausted: ExhaustedHook | None = None,
+        type_limits: Mapping[str, int] | None = None,
     ) -> Worker:
         return Worker(
             session_factory or self.session_factory,
@@ -53,6 +54,7 @@ class WorkerFactory:
             clock=self.clock,
             sleep=sleep,
             on_exhausted=on_exhausted,
+            type_limits=type_limits,
         )
 
 

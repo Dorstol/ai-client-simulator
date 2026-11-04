@@ -59,17 +59,20 @@ class JobRepository:
         await self.session.flush()
         return job
 
-    async def pick_next(self, now: datetime) -> Job | None:
+    async def pick_next(
+        self, now: datetime, *, exclude_types: frozenset[str] = frozenset()
+    ) -> Job | None:
+        statement = select(Job).where(
+            Job.status == JobStatus.QUEUED,
+            Job.is_active.is_(True),
+            Job.run_at <= now,
+            (Job.next_retry_at.is_(None)) | (Job.next_retry_at <= now),
+            DEPENDENCIES_COMPLETED,
+        )
+        if exclude_types:
+            statement = statement.where(Job.type.not_in(exclude_types))
         job = await self.session.scalar(
-            select(Job)
-            .where(
-                Job.status == JobStatus.QUEUED,
-                Job.is_active.is_(True),
-                Job.run_at <= now,
-                (Job.next_retry_at.is_(None)) | (Job.next_retry_at <= now),
-                DEPENDENCIES_COMPLETED,
-            )
-            .order_by(Job.run_at, Job.created_at)
+            statement.order_by(Job.run_at, Job.created_at)
             .limit(1)
             .execution_options(populate_existing=True)
         )

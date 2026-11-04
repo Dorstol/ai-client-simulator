@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import signal
 import uuid
+from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime, timedelta
@@ -49,6 +51,7 @@ class Worker:
         clock: Clock = utc_now,
         sleep: Sleep | None = None,
         on_exhausted: ExhaustedHook | None = None,
+        type_limits: Mapping[str, int] | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.processors = processors
@@ -60,6 +63,9 @@ class Worker:
         self.error_backoff = error_backoff
         self.clock = clock
         self.on_exhausted = on_exhausted
+        # Most jobs of one type that run at once, so slow jobs (a review waits for one of the
+        # few browser slots) cannot take every worker slot from quick ones such as chat replies.
+        self.type_limits: Mapping[str, int] = type_limits or {}
         self._sleep: Sleep = sleep or self._wait_or_stop
         self._stopping = asyncio.Event()
 
@@ -77,10 +83,10 @@ class Worker:
         return count
 
     async def run_once(self, now: datetime) -> bool:
-        job_id = await self._pick(now)
-        if job_id is None:
+        picked = await self._pick(now)
+        if picked is None:
             return False
-        await self._execute(job_id)
+        await self._execute(picked[0])
         return True
 
     async def run_forever(self) -> None:
@@ -92,25 +98,42 @@ class Worker:
 
     async def run_loop(self) -> None:
         running: set[asyncio.Task[None]] = set()
+        running_types: Counter[str] = Counter()
         while not self._stopping.is_set():
             if len(running) < self.max_concurrent:
+                full = frozenset(
+                    job_type
+                    for job_type, limit in self.type_limits.items()
+                    if running_types[job_type] >= limit
+                )
                 try:
-                    job_id = await self._pick(self.clock())
+                    picked = await self._pick(self.clock(), full)
                 except Exception:
                     logger.exception("Picking the next job failed; backing off")
                     await self._sleep(self.error_backoff)
                     continue
-                if job_id is not None:
+                if picked is not None:
+                    job_id, job_type = picked
+                    running_types[job_type] += 1
                     task = asyncio.create_task(self._execute(job_id))
                     running.add(task)
-                    task.add_done_callback(lambda done: self._task_done(running, done))
+                    task.add_done_callback(
+                        functools.partial(self._task_done, running, running_types, job_type)
+                    )
                     continue
             await self._sleep(self.poll_interval)
         if running:
             await asyncio.gather(*running, return_exceptions=True)
 
-    def _task_done(self, running: set[asyncio.Task[None]], task: asyncio.Task[None]) -> None:
+    def _task_done(
+        self,
+        running: set[asyncio.Task[None]],
+        running_types: Counter[str],
+        job_type: str,
+        task: asyncio.Task[None],
+    ) -> None:
         running.discard(task)
+        running_types[job_type] -= 1
         if not task.cancelled() and task.exception() is not None:
             logger.error("Job task crashed", exc_info=task.exception())
 
@@ -120,14 +143,16 @@ class Worker:
         except TimeoutError:
             pass
 
-    async def _pick(self, now: datetime) -> uuid.UUID | None:
+    async def _pick(
+        self, now: datetime, exclude: frozenset[str] = frozenset()
+    ) -> tuple[uuid.UUID, str] | None:
         async with self.session_factory() as session:
-            job = await JobRepository(session).pick_next(now)
+            job = await JobRepository(session).pick_next(now, exclude_types=exclude)
             if job is None:
                 return None
-            job_id = job.id
+            picked = (job.id, job.type)
             await session.commit()
-            return job_id
+            return picked
 
     async def _execute(self, job_id: uuid.UUID) -> None:
         try:

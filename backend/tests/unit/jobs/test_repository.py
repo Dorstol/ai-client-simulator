@@ -178,3 +178,15 @@ async def test_enqueue_without_commit_is_rolled_back_with_the_caller_transaction
     again = await job_service.enqueue("noop", {"n": 2}, dedupe_key="tx:1", commit=False)
 
     assert again.input_data == {"n": 2}
+
+
+async def test_pick_next_skips_excluded_types(
+    job_service: JobService, job_repo: JobRepository
+) -> None:
+    await job_service.enqueue("review_delivery", {}, run_at=NOW - timedelta(hours=2))
+    chat = await job_service.enqueue("client_reply", {}, run_at=NOW - timedelta(hours=1))
+
+    picked = await job_repo.pick_next(NOW, exclude_types=frozenset({"review_delivery"}))
+
+    assert picked is not None and picked.id == chat.id
+    assert await job_repo.pick_next(NOW, exclude_types=frozenset({"review_delivery"})) is None

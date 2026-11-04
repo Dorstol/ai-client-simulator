@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import uuid
 from collections.abc import AsyncGenerator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -85,3 +87,80 @@ async def test_failure_while_recording_failure_is_logged_not_raised(
 
     assert f"job_id={job_id}" in caplog.text
     assert "commit failed" in caplog.text
+
+
+async def test_type_limit_keeps_worker_slots_for_other_job_types(
+    make_worker: WorkerFactory,
+) -> None:
+    # Two worker slots; at most one review at a time, so a queued chat reply is not starved by
+    # reviews waiting for a browser.
+    worker = make_worker({}, type_limits={"review_delivery": 1})
+    queue = [
+        (uuid.uuid4(), "review_delivery"),
+        (uuid.uuid4(), "review_delivery"),
+        (uuid.uuid4(), "client_reply"),
+    ]
+    excluded: list[frozenset[str]] = []
+    started: list[str] = []
+    release = asyncio.Event()
+
+    async def pick(
+        now: datetime, exclude: frozenset[str] = frozenset()
+    ) -> tuple[uuid.UUID, str] | None:
+        excluded.append(exclude)
+        for index, (job_id, job_type) in enumerate(queue):
+            if job_type not in exclude:
+                del queue[index]
+                return job_id, job_type
+        return None
+
+    async def execute(job_id: uuid.UUID) -> None:
+        started.append(next(t for i, t in picked if i == job_id))
+        await release.wait()
+
+    picked = list(queue)
+
+    async def sleep(delay: float) -> None:
+        release.set()
+        worker.stop()
+
+    worker._pick = pick  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+    worker._execute = execute  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+    worker._sleep = sleep  # pyright: ignore[reportPrivateUsage]
+
+    await worker.run_loop()
+
+    assert started == ["review_delivery", "client_reply"]
+    assert excluded == [frozenset(), frozenset({"review_delivery"})]
+    assert [job_type for _, job_type in queue] == ["review_delivery"]
+
+
+async def test_type_limit_frees_up_when_the_job_finishes(make_worker: WorkerFactory) -> None:
+    worker = make_worker({}, type_limits={"review_delivery": 1})
+    queue = [(uuid.uuid4(), "review_delivery"), (uuid.uuid4(), "review_delivery")]
+    excluded: list[frozenset[str]] = []
+
+    async def pick(
+        now: datetime, exclude: frozenset[str] = frozenset()
+    ) -> tuple[uuid.UUID, str] | None:
+        excluded.append(exclude)
+        if queue and "review_delivery" not in exclude:
+            return queue.pop(0)
+        return None
+
+    async def execute(job_id: uuid.UUID) -> None:
+        return None
+
+    async def sleep(delay: float) -> None:
+        await asyncio.sleep(0)
+        if not queue:
+            worker.stop()
+
+    worker._pick = pick  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+    worker._execute = execute  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+    worker._sleep = sleep  # pyright: ignore[reportPrivateUsage]
+
+    await worker.run_loop()
+
+    assert queue == []
+    assert frozenset() in excluded[1:]
