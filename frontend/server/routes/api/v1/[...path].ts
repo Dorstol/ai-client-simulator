@@ -8,5 +8,9 @@ export default defineEventHandler((event) => {
     return { detail: { code: 'INVALID_PATH', message: 'The request path is not allowed' } }
   }
   const { backendUrl } = useRuntimeConfig(event)
-  return proxyRequest(event, `${backendUrl.replace(/\/+$/, '')}${event.path}`)
+  // The browser follows backend redirects itself (for example the Google callback's redirect to
+  // the frontend); following them here would fetch arbitrary targets from the server.
+  return proxyRequest(event, `${backendUrl.replace(/\/+$/, '')}${event.path}`, {
+    fetchOptions: { redirect: 'manual' },
+  })
 })

@@ -73,6 +73,12 @@ const upstream = createServer(async (request, response) => {
     )
     return
   }
+  if (request.url?.startsWith('/api/v1/auth/google/callback')) {
+    response.statusCode = 302
+    response.setHeader('location', 'http://frontend.test/auth/google/callback?code=c1')
+    response.end()
+    return
+  }
   if (request.url?.startsWith('/api/v1/auth/me')) {
     response.statusCode = 401
     response.end(JSON.stringify({ detail: { code: 'TOKEN_INVALID', message: 'Invalid' } }))
@@ -177,6 +183,16 @@ describe('API proxy', () => {
       expect(received).toEqual([])
     },
   )
+
+  it("passes the backend's redirect to the browser instead of following it", async () => {
+    const { status, location } = await redirectOf('/api/v1/auth/google/callback?code=c1&state=s')
+
+    expect(status).toBe(302)
+    expect(location).toBe('http://frontend.test/auth/google/callback?code=c1')
+    expect(received.map((request) => request.url)).toEqual([
+      '/api/v1/auth/google/callback?code=c1&state=s',
+    ])
+  })
 
   it('forwards a JSON body', async () => {
     const response = await fetch('/api/v1/auth/refresh', {
