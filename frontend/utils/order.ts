@@ -71,7 +71,7 @@ export const SCORE_PARTS = [
 export const SCORE_MAX = 100
 
 /** Backend `chat/service.py` MAX_MESSAGE_CHARS. */
-export const MAX_MESSAGE_CHARS = 4000
+export const MAX_MESSAGE_CHARS = 1500
 
 /** Backend `DeliveryCreate` field limits. */
 export const DELIVERY_LIMITS = { url: 2048, repo: 2048, stack: 200 } as const

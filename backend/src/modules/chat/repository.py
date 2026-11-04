@@ -151,16 +151,19 @@ class ChatRepository:
         )
         return bool(await self.session.scalar(statement))
 
-    async def history_until(self, message: Message) -> list[Message]:
-        statement = (
-            select(Message)
-            .where(
-                Message.order_id == message.order_id,
-                or_(Message.created_at < message.created_at, Message.id == message.id),
-            )
-            .order_by(*CHRONOLOGICAL)
+    async def history_until(self, message: Message, *, limit: int) -> list[Message]:
+        """The order's first message plus the newest `limit` messages up to this one, oldest
+        first."""
+        until = (
+            Message.order_id == message.order_id,
+            or_(Message.created_at < message.created_at, Message.id == message.id),
         )
-        return list((await self.session.scalars(statement)).all())
+        newest = select(Message).where(*until).order_by(*(c.desc() for c in CHRONOLOGICAL))
+        recent = list((await self.session.scalars(newest.limit(limit))).all())
+        first = await self.session.scalar(select(Message).where(*until).order_by(*CHRONOLOGICAL))
+        if first is not None and all(m.id != first.id for m in recent):
+            recent.append(first)
+        return recent[::-1]
 
     async def list_visible(self, order_id: uuid.UUID, now: datetime) -> list[Message]:
         statement = (

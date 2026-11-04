@@ -7,3 +7,7 @@ class AppException(Exception):
         self.code = code
         self.message = message
         self.status_code = status_code
+
+
+class NonRetryable(Exception):
+    """Marker: a job that fails with this error is failed at once instead of retried."""

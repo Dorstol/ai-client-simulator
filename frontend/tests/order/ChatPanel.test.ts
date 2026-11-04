@@ -379,16 +379,16 @@ describe('ChatPanel send box', () => {
     expect(chat.get('.chat__send').attributes('disabled')).toBeDefined()
     await chat.get('form').trigger('submit')
     expect(server.posts).toEqual([])
-    expect(chat.get('textarea').attributes('maxlength')).toBe('4000')
+    expect(chat.get('textarea').attributes('maxlength')).toBe('1500')
   })
 
   it('shows a character count near the limit', async () => {
     const chat = await mountChat()
     expect(chat.find('.chat__counter').exists()).toBe(false)
 
-    await chat.get('textarea').setValue('x'.repeat(3600))
+    await chat.get('textarea').setValue('x'.repeat(1100))
 
-    expect(chat.get('.chat__counter').text()).toBe('3600 of 4000 characters')
+    expect(chat.get('.chat__counter').text()).toBe('1100 of 1500 characters')
   })
 
   it.each(['applied', 'negotiating', 'agreed', 'in_progress'] as const)(
@@ -419,7 +419,7 @@ describe('ChatPanel send box', () => {
   it.each([
     [409, 'CHAT_LIMIT_REACHED', "You've reached the message limit for this order.", false],
     [409, 'CHAT_CLOSED', 'The chat for this order is closed.', true],
-    [422, 'CHAT_MESSAGE_INVALID', 'A message needs 1 to 4000 characters.', false],
+    [422, 'CHAT_MESSAGE_INVALID', 'A message needs 1 to 1500 characters.', false],
     [502, 'HTTP_502', "The message didn't send. Try again in a moment.", false],
   ])('explains a %i %s and keeps the draft', async (status, code, text, activity) => {
     server.send = () => apiError(status, code)

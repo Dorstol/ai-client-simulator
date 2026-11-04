@@ -134,6 +134,10 @@ async def test_foreign_order_raises_order_not_found(
         await chat_service.visible_messages(order.id, stranger, now=NOW)
 
 
+def test_message_limit_is_1500_characters() -> None:
+    assert MAX_MESSAGE_CHARS == 1500
+
+
 @pytest.mark.parametrize("text", ["", "   \n\t ", "x" * (MAX_MESSAGE_CHARS + 1)])
 async def test_blank_or_too_long_message_is_invalid(
     chat_service: ChatService, make_order: MakeOrder, text: str

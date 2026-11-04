@@ -8,12 +8,13 @@ import httpx2
 import pytest
 from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
 from src.core.config import settings
-from src.core.exceptions import AppException
+from src.core.exceptions import AppException, NonRetryable
 from src.core.llm import (
     REQUEST_TIMEOUT_SECONDS,
     LLMClient,
     LLMError,
     LLMMessage,
+    LLMResponseUnusable,
     get_llm_client,
 )
 
@@ -120,10 +121,23 @@ async def test_unusable_stop_reason_raises(stop_reason: str) -> None:
         body = message_body([{"type": "text", "text": '{"text": "cut'}], stop_reason)
         return httpx2.Response(200, json=body)
 
-    with pytest.raises(LLMError) as caught:
+    with pytest.raises(LLMResponseUnusable) as caught:
         await complete(client_with(handler))
 
     assert stop_reason in str(caught.value)
+    # Asking again would cost another call for the same refusal or cut-off: do not retry.
+    assert isinstance(caught.value, NonRetryable)
+    assert isinstance(caught.value, LLMError)
+
+
+async def test_transient_api_errors_stay_retryable() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(529, json={"type": "error", "error": {"type": "overloaded_error"}})
+
+    with pytest.raises(LLMError) as caught:
+        await complete(client_with(handler))
+
+    assert not isinstance(caught.value, NonRetryable)
 
 
 async def test_response_without_text_raises() -> None:

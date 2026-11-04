@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 MAX_REPLY_TOKENS = 1024  # room for adaptive thinking plus a short JSON reply
 MAX_REPLY_CHARS = 2000
+# Like the review transcript cap: bounds the cost of a reply in a long chat.
+MAX_HISTORY_CHARS = 24_000
 DEFAULT_DELAY_SECONDS = 60
 TERMS_STATUSES = frozenset({OrderStatus.NEGOTIATING, OrderStatus.AGREED})
 
@@ -39,9 +41,24 @@ def _wrap_user(content: str) -> str:
     return f"<{USER_TAG}>\n{content.translate(NEUTRAL_BRACKETS)}\n</{USER_TAG}>"
 
 
+def _within_budget(history: list[Message], max_chars: int) -> list[Message]:
+    """Keep the opening message (it frames the deal) and the newest messages that fit."""
+    if len(history) <= 1:
+        return history
+    opening, rest = history[0], history[1:]
+    budget = max_chars - len(opening.content)
+    kept: list[Message] = []
+    for message in reversed(rest):
+        if kept and len(message.content) > budget:
+            break
+        budget -= len(message.content)
+        kept.append(message)
+    return [opening, *reversed(kept)]
+
+
 def _to_llm_messages(history: list[Message]) -> list[LLMMessage]:
     turns: list[LLMMessage] = []
-    for message in history:
+    for message in _within_budget(history, MAX_HISTORY_CHARS):
         if message.role == MessageRole.USER:
             role, content = "user", _wrap_user(message.content)
         elif message.role == MessageRole.CLIENT:

@@ -10,7 +10,7 @@ from beartype import beartype
 from pydantic import BaseModel, ConfigDict
 
 from src.core.config import settings
-from src.core.exceptions import AppException
+from src.core.exceptions import AppException, NonRetryable
 
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
@@ -20,7 +20,8 @@ REQUEST_TIMEOUT_SECONDS = 60.0
 SDK_MAX_RETRIES = 0
 
 # A refusal is a policy decline and max_tokens means a cut-off (usually invalid) JSON reply;
-# neither is usable, so callers get an error and the job retries.
+# neither is usable, and asking again with the same input would pay for the same outcome, so the
+# job fails without retrying.
 UNUSABLE_STOP_REASONS = frozenset({"refusal", "max_tokens", "model_context_window_exceeded"})
 
 
@@ -34,6 +35,10 @@ class LLMMessage(BaseModel):
 class LLMError(AppException):
     def __init__(self, message: str) -> None:
         super().__init__("LLM_ERROR", message, 502)
+
+
+class LLMResponseUnusable(LLMError, NonRetryable):
+    pass
 
 
 def _to_param(message: LLMMessage) -> MessageParam:
@@ -79,7 +84,9 @@ class LLMClient:
         except anthropic.AnthropicError as exc:
             raise LLMError(f"Anthropic request failed: {type(exc).__name__}") from exc
         if response.stop_reason in UNUSABLE_STOP_REASONS:
-            raise LLMError(f"Anthropic response unusable: stop_reason={response.stop_reason}")
+            raise LLMResponseUnusable(
+                f"Anthropic response unusable: stop_reason={response.stop_reason}"
+            )
         text = "".join(block.text for block in response.content if block.type == "text")
         if not text.strip():
             raise LLMError("Anthropic response contained no text")

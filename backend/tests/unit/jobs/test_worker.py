@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, update
+from src.core.exceptions import NonRetryable
 from src.core.jobs.models import Job, JobStatus
 from src.core.jobs.processors import BaseProcessor, NextJob, ProcessorResult
 from src.core.jobs.repository import JobRepository
@@ -132,6 +133,33 @@ async def test_exhausted_retries_mark_failed(
     assert str(job.id) in caplog.text
     assert "fail" in caplog.text
     assert await run_at(worker, clock, now + timedelta(hours=1)) is False
+
+
+class PermanentFailure(NonRetryable):
+    pass
+
+
+class NonRetryableProcessor(BaseProcessor):
+    async def process(self, job: Job) -> ProcessorResult:
+        raise PermanentFailure("the model refused")
+
+
+async def test_non_retryable_error_fails_the_job_at_once(
+    job_service: JobService,
+    make_worker: WorkerFactory,
+    clock: FakeClock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    job = await job_service.enqueue("permanent", {}, run_at=PAST)
+
+    with caplog.at_level("ERROR"):
+        await run_at(make_worker({"permanent": NonRetryableProcessor}), clock, NOW)
+
+    assert job.status == JobStatus.FAILED
+    assert job.retry_count == 1
+    assert job.next_retry_at is None
+    assert job.error_message == "PermanentFailure: the model refused"
+    assert str(job.id) in caplog.text
 
 
 async def test_unknown_job_type_fails_with_clear_message(

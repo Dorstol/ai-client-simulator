@@ -23,7 +23,9 @@ from src.modules.orders.service import OrderService
 logger = logging.getLogger(__name__)
 
 MAX_CHAT_MESSAGES = settings.max_chat_messages
-MAX_MESSAGE_CHARS = 4000
+MAX_MESSAGE_CHARS = 1500
+# Messages sent to the model per reply (plus the opening message); the agent also caps characters.
+MAX_HISTORY_MESSAGES = 40
 CLIENT_REPLY_JOB = "client_reply"
 NOTIFY_CLIENT_MESSAGE_JOB = "notify_client_message"
 APPLY_AGREED_TERMS_JOB = "apply_agreed_terms"
@@ -206,7 +208,7 @@ class ChatService:
             # a burst of messages at once; this also saves an LLM call.
             return None
         library_order = await self.library_service.get(order.library_order_id)
-        history = await self.repository.history_until(trigger)
+        history = await self.repository.history_until(trigger, limit=MAX_HISTORY_MESSAGES)
         # Reads only: end the transaction so the connection is not idle in transaction during the
         # LLM call. Sessions use expire_on_commit=False, so the loaded objects stay usable; the
         # reply, its notification and the terms job are still written in one transaction below.

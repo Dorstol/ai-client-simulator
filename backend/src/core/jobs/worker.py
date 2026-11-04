@@ -12,6 +12,7 @@ from beartype import beartype
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
+from src.core.exceptions import NonRetryable
 from src.core.jobs.models import Job, JobStatus
 from src.core.jobs.processors import PROCESSOR_MAP, BaseProcessor
 from src.core.jobs.repository import JobRepository
@@ -174,7 +175,7 @@ class Worker:
         failed_at = self.clock()
         job.retry_count += 1
         job.error_message = f"{type(error).__name__}: {error}"
-        if job.retry_count < len(self.retry_intervals):
+        if not isinstance(error, NonRetryable) and job.retry_count < len(self.retry_intervals):
             job.status = JobStatus.QUEUED
             job.next_retry_at = failed_at + timedelta(
                 seconds=self.retry_intervals[job.retry_count - 1]
@@ -190,9 +191,10 @@ class Worker:
             job.status = JobStatus.FAILED
             job.next_retry_at = None
             logger.error(
-                "Job failed, retries exhausted job_id=%s type=%s error=%s",
+                "Job failed, retries exhausted job_id=%s type=%s retryable=%s error=%s",
                 job.id,
                 job.type,
+                not isinstance(error, NonRetryable),
                 job.error_message,
             )
         await session.commit()

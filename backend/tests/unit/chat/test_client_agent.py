@@ -8,6 +8,7 @@ from src.core.config import settings
 from src.core.llm import LLMError, LLMMessage
 from src.modules.chat.client_agent import (
     DEFAULT_DELAY_SECONDS,
+    MAX_HISTORY_CHARS,
     MAX_REPLY_CHARS,
     ClientAgent,
 )
@@ -344,3 +345,43 @@ async def test_llm_error_propagates(agent: ClientAgent, llm: AsyncMock) -> None:
 
     with pytest.raises(LLMError):
         await reply_for(agent, llm, "")
+
+
+async def test_long_history_keeps_the_first_message_and_the_newest_within_budget(
+    agent: ClientAgent, llm: AsyncMock
+) -> None:
+    old = [
+        (MessageRole.USER if index % 2 == 0 else MessageRole.CLIENT, f"turn {index} " + "x" * 1400)
+        for index in range(1, 41)
+    ]
+    llm.complete.return_value = reply_json()
+
+    await agent.reply(
+        make_transient_order(),
+        make_library_entry(),
+        history((MessageRole.USER, "Opening message"), *old, (MessageRole.USER, "Newest")),
+    )
+
+    messages = sent_messages(llm)
+    sent = "".join(message.content for message in messages)
+    assert len(sent) <= MAX_HISTORY_CHARS + 2000
+    assert messages[0].role == "user" and "Opening message" in messages[0].content
+    assert messages[-1].role == "user" and "Newest" in messages[-1].content
+    assert "turn 40 " in sent and "turn 39 " in sent
+    assert "turn 2 " not in sent
+
+
+async def test_short_history_is_sent_whole(agent: ClientAgent, llm: AsyncMock) -> None:
+    llm.complete.return_value = reply_json()
+
+    await agent.reply(
+        make_transient_order(),
+        make_library_entry(),
+        history(
+            (MessageRole.USER, "Hello"),
+            (MessageRole.CLIENT, "Hi!"),
+            (MessageRole.USER, "Price?"),
+        ),
+    )
+
+    assert [m.role for m in sent_messages(llm)] == ["user", "assistant", "user"]
