@@ -166,13 +166,15 @@ describe('CaseCard', () => {
 
     await vi.waitFor(() => expect(server.bodies).toEqual([{ is_public: true }]))
     expect(switchOf(card).attributes('aria-checked')).toBe('true')
-    expect(switchOf(card).attributes('disabled')).toBeDefined()
+    // aria-disabled instead of disabled: a disabled button would drop keyboard focus.
+    expect(switchOf(card).attributes('aria-disabled')).toBe('true')
+    expect(switchOf(card).attributes('disabled')).toBeUndefined()
     expect(card.get('.case__visibility-hint').text()).toBe('Saving…')
 
     answer.resolve(json(200, ownerCase({ is_public: true })))
     await vi.waitFor(() => expect(card.emitted('updated')).toHaveLength(1))
     expect(card.emitted('updated')![0]).toEqual([ownerCase({ is_public: true })])
-    expect(switchOf(card).attributes('disabled')).toBeUndefined()
+    expect(switchOf(card).attributes('aria-disabled')).toBeUndefined()
   })
 
   it('hides a published case', async () => {
@@ -210,7 +212,7 @@ describe('CaseCard', () => {
     await vi.waitFor(() => expect(card.find('[role="alert"]').exists()).toBe(true))
     expect(card.get('[role="alert"]').text()).toBe("Couldn't change who sees this case. Try again.")
     expect(switchOf(card).attributes('aria-checked')).toBe('false')
-    expect(switchOf(card).attributes('disabled')).toBeUndefined()
+    expect(switchOf(card).attributes('aria-disabled')).toBeUndefined()
     expect(card.emitted('updated')).toBeUndefined()
     expect(card.emitted('stale')).toBeUndefined()
   })
@@ -226,6 +228,42 @@ describe('CaseCard', () => {
       'This case is no longer in your portfolio. The list has been reloaded.',
     )
     expect(switchOf(card).attributes('aria-checked')).toBe('false')
+  })
+
+  it('keeps focus on the switch while it saves', async () => {
+    const answer = deferred<Response>()
+    server.patch = () => answer.promise
+    const card = await mountCard(ownerCase(), true)
+    document.body.append(card.element)
+    ;(switchOf(card).element as HTMLButtonElement).focus()
+
+    await switchOf(card).trigger('click')
+    await vi.waitFor(() => expect(server.bodies).toHaveLength(1))
+
+    expect(document.activeElement).toBe(switchOf(card).element)
+    answer.resolve(json(200, ownerCase({ is_public: true })))
+    await vi.waitFor(() => expect(card.emitted('updated')).toHaveLength(1))
+  })
+
+  it('takes a failure message down after a while', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    server.patch = () => apiError(503, 'HTTP_503')
+    const card = await mountCard(ownerCase(), true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    try {
+      await switchOf(card).trigger('click')
+      await vi.waitFor(() => expect(card.find('[role="alert"]').exists()).toBe(true))
+      // vi.waitFor advances fake time while it polls, so measure from the alert appearing.
+      vi.advanceTimersByTime(7_000)
+      await nextTick()
+      expect(card.find('[role="alert"]').exists()).toBe(true)
+      vi.advanceTimersByTime(1_000)
+      await nextTick()
+      expect(card.find('[role="alert"]').exists()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('clears the error once a retry succeeds', async () => {

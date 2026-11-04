@@ -40,6 +40,17 @@ const ownCase = computed(() => (props.owner && isOwnerCase(props.item) ? props.i
 // The value being saved; the switch shows it at once and falls back to the case on failure.
 const requested = ref<boolean | null>(null)
 const failure = ref<VisibilityErrorKind | null>(null)
+// A failure message stays until the next press of the switch or for this long, whichever is first.
+const FAILURE_VISIBLE_MS = 8_000
+let failureTimer: ReturnType<typeof setTimeout> | undefined
+
+function showFailure(kind: VisibilityErrorKind | null): void {
+  clearTimeout(failureTimer)
+  failure.value = kind
+  if (kind !== null) failureTimer = setTimeout(() => (failure.value = null), FAILURE_VISIBLE_MS)
+}
+
+onBeforeUnmount(() => clearTimeout(failureTimer))
 const pending = computed(() => requested.value !== null)
 const checked = computed(() => requested.value ?? ownCase.value?.is_public ?? false)
 
@@ -79,7 +90,7 @@ async function toggle(): Promise<void> {
   if (!current || pending.value) return
   const next = !current.is_public
   requested.value = next
-  failure.value = null
+  showFailure(null)
   try {
     const saved = await api.request<PortfolioCase>(
       `/portfolio/cases/${encodeURIComponent(current.id)}`,
@@ -89,7 +100,7 @@ async function toggle(): Promise<void> {
   } catch (error) {
     const kind = visibilityErrorKind(error)
     if (kind === 'generic') console.warn('[portfolio] could not change case visibility', error)
-    failure.value = kind
+    showFailure(kind)
     if (kind === 'notFound') emit('stale')
   } finally {
     requested.value = null
@@ -164,7 +175,7 @@ async function toggle(): Promise<void> {
           :aria-checked="checked"
           :aria-describedby="hintId"
           :aria-busy="pending"
-          :disabled="pending"
+          :aria-disabled="pending ? 'true' : undefined"
           @click="toggle"
         >
           <span class="switch__thumb" aria-hidden="true" />
@@ -437,7 +448,8 @@ async function toggle(): Promise<void> {
   transform: translateX(18px);
 }
 
-.switch:disabled {
+/* aria-disabled, not disabled: the switch keeps keyboard focus while it saves. */
+.switch[aria-disabled='true'] {
   cursor: progress;
   opacity: 0.72;
 }
