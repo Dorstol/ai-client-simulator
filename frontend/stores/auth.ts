@@ -45,6 +45,22 @@ export function useAuthStore() {
     if (!isTokenPair(pair)) throw new ApiError(502, 'INVALID_TOKEN_RESPONSE', 'Malformed token pair')
     tokenStore.write(pair)
     await refreshUser()
+    await syncLocale(nuxtApp.$i18n.locale.value)
+  }
+
+  /** Saves the interface language on the account (emails and the simulated client use it).
+   * Best effort: a failure leaves the session and the page untouched. */
+  async function syncLocale(locale: string): Promise<void> {
+    if (user.value === null || user.value.locale === locale) return
+    try {
+      user.value = await api.request<AuthUser>('/auth/me', {
+        method: 'PATCH',
+        body: { locale },
+        authRedirect: false,
+      })
+    } catch (error) {
+      console.warn('[auth] could not save the interface language', error)
+    }
   }
 
   async function logout(): Promise<void> {
@@ -67,5 +83,6 @@ export function useAuthStore() {
     logout,
     refreshUser,
     completeLogin,
+    syncLocale,
   }
 }

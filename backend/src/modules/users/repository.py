@@ -58,6 +58,18 @@ class UserRepository:
     async def get(self, user_id: uuid.UUID) -> User | None:
         return await self.session.get(User, user_id)
 
+    async def set_locale(self, user_id: uuid.UUID, locale: str) -> User:
+        statement = (
+            update(User)
+            .where(User.id == user_id)
+            .values(locale=locale, updated_at=func.now())
+            .returning(User)
+            .execution_options(populate_existing=True)
+        )
+        user = (await self.session.scalars(statement)).one()
+        await self.session.flush()
+        return user
+
     async def get_by_google_id(self, google_id: str) -> User | None:
         return await self.session.scalar(select(User).where(User.google_id == google_id))
 

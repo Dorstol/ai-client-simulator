@@ -132,3 +132,31 @@ async def test_refresh_rejects_an_oversized_token(client: AsyncClient) -> None:
     response = await client.post("/api/v1/auth/refresh", json={"refresh_token": "t" * 4097})
 
     assert response.status_code == 422
+
+
+async def test_patch_me_updates_the_locale(client: AsyncClient) -> None:
+    tokens = (await client.post("/api/v1/auth/google/callback", json={"code": "abc"})).json()
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    response = await client.patch("/api/v1/auth/me", json={"locale": "pt"}, headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()["locale"] == "pt"
+    assert (await client.get("/api/v1/auth/me", headers=headers)).json()["locale"] == "pt"
+
+
+@pytest.mark.parametrize("locale", ["de", "EN", "", "en-US"])
+async def test_patch_me_rejects_an_unsupported_locale(client: AsyncClient, locale: str) -> None:
+    tokens = (await client.post("/api/v1/auth/google/callback", json={"code": "abc"})).json()
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    response = await client.patch("/api/v1/auth/me", json={"locale": locale}, headers=headers)
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "VALIDATION_ERROR"
+
+
+async def test_patch_me_requires_auth(client: AsyncClient) -> None:
+    response = await client.patch("/api/v1/auth/me", json={"locale": "ru"})
+
+    assert response.status_code == 401

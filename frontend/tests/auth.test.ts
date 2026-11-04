@@ -13,8 +13,10 @@ const USER = {
   locale: 'en',
 }
 
-const calls = { me: 0, logout: 0, exchange: [] as string[] }
+const calls = { me: 0, logout: 0, exchange: [] as string[], locales: [] as string[] }
 let logoutStatus = 204
+let localeStatus = 200
+let savedLocale = 'en'
 
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -26,7 +28,20 @@ registerEndpoint('/api/v1/auth/me', {
     if (event.headers.get('authorization') !== 'Bearer access-1') {
       return json(401, { detail: { code: 'TOKEN_INVALID', message: 'Access token is invalid' } })
     }
-    return json(200, USER)
+    return json(200, { ...USER, locale: savedLocale })
+  },
+})
+
+registerEndpoint('/api/v1/auth/me', {
+  method: 'PATCH',
+  handler: async (event) => {
+    const body = (await event.web?.request?.json()) as { locale?: string } | undefined
+    calls.locales.push(body?.locale ?? '')
+    if (localeStatus !== 200) {
+      return json(localeStatus, { detail: { code: 'INTERNAL_ERROR', message: 'Down' } })
+    }
+    savedLocale = body?.locale ?? savedLocale
+    return json(200, { ...USER, locale: savedLocale })
   },
 })
 
@@ -65,8 +80,10 @@ function storeTokens(access: string, refresh: string): void {
 }
 
 beforeEach(async () => {
-  Object.assign(calls, { me: 0, logout: 0, exchange: [] })
+  Object.assign(calls, { me: 0, logout: 0, exchange: [], locales: [] })
   logoutStatus = 204
+  localeStatus = 200
+  savedLocale = 'en'
   localStorage.clear()
   useState('auth:user').value = null
   vi.mocked(navigateTo).mockClear()
@@ -122,6 +139,62 @@ describe('useAuthStore', () => {
     expect(localStorage.getItem('access_token')).toBe('access-1')
     expect(localStorage.getItem('refresh_token')).toBe('refresh-1')
     expect(auth.user.value?.id).toBe(USER.id)
+  })
+
+  it('saves the interface language after sign-in when it differs', async () => {
+    savedLocale = 'ru'
+    const auth = useAuthStore()
+
+    await auth.completeLogin('google-code')
+
+    expect(calls.locales).toEqual(['en'])
+    expect(auth.user.value?.locale).toBe('en')
+  })
+
+  it('does not save the language after sign-in when it already matches', async () => {
+    await useAuthStore().completeLogin('google-code')
+
+    expect(calls.locales).toEqual([])
+  })
+
+  it('saves a switched language for a signed-in user', async () => {
+    storeTokens('access-1', 'refresh-1')
+    const auth = useAuthStore()
+    await auth.refreshUser()
+
+    await auth.syncLocale('pt')
+
+    expect(calls.locales).toEqual(['pt'])
+    expect(auth.user.value?.locale).toBe('pt')
+  })
+
+  it('saves the language when the i18n locale is switched', async () => {
+    storeTokens('access-1', 'refresh-1')
+    await useAuthStore().refreshUser()
+
+    await useNuxtApp().callHook('i18n:localeSwitched', { oldLocale: 'en', newLocale: 'es' })
+
+    await vi.waitFor(() => expect(calls.locales).toEqual(['es']))
+  })
+
+  it('ignores a failed language update', async () => {
+    storeTokens('access-1', 'refresh-1')
+    localeStatus = 503
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const auth = useAuthStore()
+    await auth.refreshUser()
+
+    await expect(auth.syncLocale('es')).resolves.toBeUndefined()
+
+    expect(calls.locales).toEqual(['es'])
+    expect(auth.user.value?.locale).toBe('en')
+    expect(auth.isAuthenticated.value).toBe(true)
+  })
+
+  it('does not save a language while signed out', async () => {
+    await useAuthStore().syncLocale('ru')
+
+    expect(calls.locales).toEqual([])
   })
 
   it('rejects a code that Google did not accept and stores nothing', async () => {

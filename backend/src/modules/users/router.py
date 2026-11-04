@@ -6,16 +6,17 @@ from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import RedirectResponse
 
 from src.core.config import settings
-from src.modules.users.dependencies import get_auth_service, require_user
+from src.modules.users.dependencies import get_auth_service, get_user_service, require_user
 from src.modules.users.models import User
 from src.modules.users.schemas import (
     GoogleCodeRequest,
     GoogleLoginResponse,
     RefreshRequest,
     TokenPair,
+    UserLocaleUpdate,
     UserResponse,
 )
-from src.modules.users.service import AuthService
+from src.modules.users.service import AuthService, UserService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -64,6 +65,15 @@ async def refresh(
 @router.get("/me", response_model=UserResponse)
 async def me(user: User = Depends(require_user)) -> UserResponse:
     return UserResponse.model_validate(user)
+
+
+@router.patch("/me", response_model=UserResponse)
+async def update_me(
+    body: UserLocaleUpdate,
+    user: User = Depends(require_user),
+    user_service: UserService = Depends(get_user_service),
+) -> UserResponse:
+    return UserResponse.model_validate(await user_service.set_locale(user.id, body.locale))
 
 
 @router.post("/logout", status_code=204)

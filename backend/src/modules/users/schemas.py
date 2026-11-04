@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from src.core.schemas import BaseSchema
+
+# Interface locales; the simulated client's messages and emails follow the user's choice.
+Locale = Literal["ru", "en", "es", "pt"]
 
 
 class GoogleProfile(BaseModel):
@@ -39,3 +43,7 @@ class UserResponse(BaseSchema):
     name: str
     picture: str | None
     locale: str
+
+
+class UserLocaleUpdate(BaseSchema):
+    locale: Locale

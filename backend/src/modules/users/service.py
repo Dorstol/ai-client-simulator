@@ -21,7 +21,7 @@ from src.modules.users.exceptions import (
 from src.modules.users.google_client import GoogleClient
 from src.modules.users.models import User
 from src.modules.users.repository import UserRepository, UserTokenRepository
-from src.modules.users.schemas import GoogleProfile, TokenPair
+from src.modules.users.schemas import GoogleProfile, Locale, TokenPair
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,11 @@ class UserService:
 
     async def get(self, user_id: uuid.UUID) -> User | None:
         return await self.repository.get(user_id)
+
+    async def set_locale(self, user_id: uuid.UUID, locale: Locale) -> User:
+        user = await self.repository.set_locale(user_id, locale)
+        await self.session.commit()
+        return user
 
 
 @beartype

@@ -236,3 +236,15 @@ async def test_refresh_with_stale_read_still_fails_when_token_already_rotated(
     assert (await auth_service.authenticate(winner.access_token)).email == "ada@example.com"
     with pytest.raises(AccessTokenInvalid):
         await auth_service.authenticate(pair.access_token)
+
+
+async def test_user_service_sets_the_locale(
+    auth_service: AuthService, user_service: UserService
+) -> None:
+    user = await auth_service.authenticate((await auth_service.exchange_code("c1")).access_token)
+
+    updated = await user_service.set_locale(user.id, "es")
+
+    assert updated.locale == "es"
+    fetched = await user_service.get(user.id)
+    assert fetched is not None and fetched.locale == "es"
