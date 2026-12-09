@@ -33,7 +33,7 @@ def _clip_list(value: object) -> object:
 def _validate(data: object) -> ReviewOutput | None:
     if not isinstance(data, dict):
         return None
-    clipped = dict(cast(dict[str, object], data))
+    clipped = {str(key).strip(): value for key, value in cast(dict[str, object], data).items()}
     clipped["strengths"] = _clip_list(clipped.get("strengths"))
     clipped["gaps"] = _clip_list(clipped.get("gaps"))
     text = clipped.get("review_text")
