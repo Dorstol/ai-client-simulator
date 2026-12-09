@@ -52,8 +52,9 @@ make demo          # builds and starts everything, then open http://localhost:30
 
 Click **Try the demo** to sign in to a demo account with a ready profile, pick an order, apply,
 make an offer in the chat, confirm the contract, and deliver a public URL. The checker only visits
-public addresses; [`samples/coffee-shop/`](samples/coffee-shop/) is a finished site for the
-coffee-shop order, which the Pages workflow publishes.
+public addresses. For the coffee-shop order, deliver
+[dorstol.github.io/ai-client-simulator](https://dorstol.github.io/ai-client-simulator/): it is the
+finished sample site from [`samples/coffee-shop/`](samples/coffee-shop/) and passes every check.
 
 In this mode a stand-in for the Anthropic API ([`backend/demo/fake_claude.py`](backend/demo/fake_claude.py))
 answers instead of Claude: it agrees to an offer pulled into the order's budget and deadline and
