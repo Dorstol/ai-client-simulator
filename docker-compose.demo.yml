@@ -20,6 +20,8 @@ x-backend: &backend
     CHECKER_MAX_CONCURRENCY: "1"
     FRONTEND_URL: http://localhost:3000
     EMAIL_ENABLED: "false"
+    # One shared demo account: room for many tries instead of the free plan's 3 a month.
+    PLAN_LIMITS: '{"free": 100, "pro": 100}'
 
 services:
   db:

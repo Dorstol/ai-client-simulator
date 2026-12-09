@@ -3,7 +3,8 @@ COMPOSE_DEMO = docker compose -f docker-compose.demo.yml
 .PHONY: demo demo-claude demo-down demo-logs e2e evals test lint
 
 demo: ## The whole app with the stand-in Claude on http://localhost:3000
-	$(COMPOSE_DEMO) up --build --wait
+	ANTHROPIC_BASE_URL=http://fake-claude:8090 ANTHROPIC_API_KEY=fake-key \
+		$(COMPOSE_DEMO) up --build --wait
 	@echo "Open http://localhost:3000"
 
 demo-claude: ## The same with real Claude (ANTHROPIC_API_KEY from the environment or .env)
