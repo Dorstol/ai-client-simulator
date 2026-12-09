@@ -20,6 +20,7 @@ from src.modules.profiles.router import router as profiles_router
 from src.modules.review.router import router as review_router
 from src.modules.subscriptions.router import dev_billing_router
 from src.modules.subscriptions.router import router as subscriptions_router
+from src.modules.users.router import demo_router
 from src.modules.users.router import router as users_router
 
 VALIDATION_MESSAGE = "The request is invalid"
@@ -199,6 +200,7 @@ def create_app(env: str) -> FastAPI:
         application.include_router(router, prefix="/api/v1")
     if env == "dev":
         application.include_router(dev_billing_router, prefix="/api/v1")
+        application.include_router(demo_router, prefix="/api/v1")
 
     @application.get("/llms.txt", response_class=PlainTextResponse, include_in_schema=False)
     async def llms_txt() -> PlainTextResponse:

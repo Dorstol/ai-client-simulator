@@ -63,7 +63,7 @@ ignore_missing_imports = true
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
-include = ["src", "tests", "alembic"]
+include = ["src", "tests", "alembic", "demo", "e2e", "evals"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends"]

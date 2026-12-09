@@ -22,6 +22,7 @@ const calls = {
   loginStates: [] as (string | null)[],
 }
 let logoutStatus = 204
+let demoStatus = 200
 let localeStatus = 200
 let savedLocale = 'en'
 
@@ -84,6 +85,14 @@ registerEndpoint('/api/v1/auth/logout', {
   },
 })
 
+registerEndpoint('/api/v1/auth/demo', {
+  method: 'POST',
+  handler: () => {
+    if (demoStatus !== 200) return json(demoStatus, { detail: 'Not Found' })
+    return json(200, { access_token: 'access-1', refresh_token: 'refresh-1', token_type: 'bearer' })
+  },
+})
+
 function storeTokens(access: string, refresh: string): void {
   localStorage.setItem('access_token', access)
   localStorage.setItem('refresh_token', refresh)
@@ -93,6 +102,7 @@ beforeEach(async () => {
   Object.assign(calls, { me: 0, logout: 0, exchange: [], locales: [], loginStates: [] })
   sessionStorage.clear()
   logoutStatus = 204
+  demoStatus = 200
   localeStatus = 200
   savedLocale = 'en'
   localStorage.clear()
@@ -272,5 +282,25 @@ describe('useAuthStore', () => {
     expect(localStorage.getItem('refresh_token')).toBeNull()
     expect(auth.isAuthenticated.value).toBe(false)
     expect(useRouter().currentRoute.value.path).toBe('/en/login')
+  })
+
+  it('demoSignIn stores the token pair and loads the user', async () => {
+    const auth = useAuthStore()
+
+    await auth.demoSignIn()
+
+    expect(localStorage.getItem('access_token')).toBe('access-1')
+    expect(localStorage.getItem('refresh_token')).toBe('refresh-1')
+    expect(auth.user.value?.id).toBe(USER.id)
+  })
+
+  it('demoSignIn leaves tokens empty when the server refuses', async () => {
+    demoStatus = 404
+    const auth = useAuthStore()
+
+    await expect(auth.demoSignIn()).rejects.toBeTruthy()
+
+    expect(localStorage.getItem('access_token')).toBeNull()
+    expect(auth.isAuthenticated.value).toBe(false)
   })
 })

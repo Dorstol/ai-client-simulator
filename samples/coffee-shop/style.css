@@ -1,0 +1,248 @@
+:root {
+  --cream: #f7efe3;
+  --paper: #fffaf2;
+  --espresso: #2b1a12;
+  --roast: #5a3523;
+  --copper: #b8602f;
+  --copper-deep: #8f4420;
+  --foam: #ead9c3;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--cream);
+  color: var(--espresso);
+  font-family: var(--sans);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+h1,
+h2 {
+  font-family: var(--serif);
+  font-weight: 600;
+  line-height: 1.05;
+  margin: 0;
+}
+
+h2 {
+  font-size: clamp(1.75rem, 6vw, 2.4rem);
+  margin-bottom: 1.25rem;
+}
+
+.hero {
+  position: relative;
+  overflow: hidden;
+  padding: 3.5rem 1.5rem 3rem;
+  background:
+    radial-gradient(circle at 85% 15%, rgba(184, 96, 47, 0.45), transparent 55%),
+    radial-gradient(circle at 10% 110%, rgba(234, 217, 195, 0.18), transparent 45%),
+    var(--espresso);
+  color: var(--paper);
+}
+
+.hero__kicker {
+  margin: 0 0 0.75rem;
+  color: var(--foam);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.hero__title {
+  font-size: clamp(2.8rem, 13vw, 5.5rem);
+  letter-spacing: -0.02em;
+}
+
+.hero__lead {
+  max-width: 34rem;
+  margin: 1rem 0 1.75rem;
+  color: var(--foam);
+  font-size: 1.15rem;
+}
+
+.hero__actions,
+.visit__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0.7rem 1.25rem;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.button:hover {
+  transform: translateY(-1px);
+}
+
+.button:focus-visible {
+  outline: 3px solid var(--copper);
+  outline-offset: 3px;
+}
+
+.button--solid {
+  border-color: var(--copper);
+  background: var(--copper);
+  color: var(--paper);
+}
+
+.button--solid:hover {
+  background: var(--copper-deep);
+  border-color: var(--copper-deep);
+}
+
+main {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 64rem;
+  margin: -1.5rem auto 0;
+  padding: 0 1rem 2.5rem;
+  position: relative;
+}
+
+main > section {
+  padding: 2rem 1.5rem;
+  border-radius: 20px;
+  background: var(--paper);
+  box-shadow: 0 1px 0 rgba(43, 26, 18, 0.06), 0 12px 32px -18px rgba(43, 26, 18, 0.35);
+}
+
+.menu__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.menu__item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.55rem 0;
+}
+
+.menu__name em {
+  display: block;
+  color: var(--copper-deep);
+  font-size: 0.85rem;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.menu__item--star .menu__name {
+  font-family: var(--serif);
+  font-size: 1.3rem;
+}
+
+.menu__dots {
+  flex: 1;
+  min-width: 1rem;
+  border-bottom: 2px dotted var(--foam);
+  transform: translateY(-0.3rem);
+}
+
+.menu__price {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.menu__note,
+.hours__note {
+  margin: 1rem 0 0;
+  color: var(--roast);
+  font-size: 0.95rem;
+}
+
+.hours__list {
+  margin: 0;
+}
+
+.hours__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--foam);
+}
+
+.hours__row dt {
+  font-weight: 600;
+}
+
+.hours__row dd {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hours__row--weekend dd {
+  color: var(--copper-deep);
+}
+
+.visit__address {
+  margin-bottom: 1.25rem;
+  font-family: var(--serif);
+  font-size: 1.4rem;
+  font-style: normal;
+  line-height: 1.35;
+}
+
+.visit .button:not(.button--solid) {
+  color: var(--roast);
+}
+
+.footer {
+  padding: 0 1.5rem 2.5rem;
+  color: var(--roast);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+@media (min-width: 48rem) {
+  .hero {
+    padding: 5rem 3rem 4.5rem;
+  }
+
+  main {
+    grid-template-columns: 3fr 2fr;
+    padding: 0 2rem 3rem;
+  }
+
+  .menu {
+    grid-row: span 2;
+  }
+
+  main > section {
+    padding: 2.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}

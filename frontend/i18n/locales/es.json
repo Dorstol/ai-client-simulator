@@ -31,7 +31,12 @@
     "cta": "Iniciar sesión con Google",
     "pending": "Abriendo Google…",
     "error": "No se pudo conectar con el servicio de inicio de sesión. Revisa tu conexión e inténtalo de nuevo.",
-    "timeNote": "Un pedido de tres días dura tres días reales."
+    "timeNote": "Un pedido de tres días dura tres días reales.",
+    "demo": {
+      "cta": "Probar la demo",
+      "note": "Sin registro: una cuenta demo con el perfil listo.",
+      "error": "El acceso demo no está disponible en este servidor."
+    }
   },
   "slip": {
     "label": "Pedido de ejemplo",

@@ -94,3 +94,16 @@ async def test_upsert_removes_nul_characters_from_profile_text(
 
     assert profile.stacks == ["python"]
     assert profile.bio == "Hello"
+
+
+async def test_ensure_demo_profile_creates_once(
+    profile_service: ProfileService, sample_user_id: uuid.UUID
+) -> None:
+    await profile_service.ensure_demo_profile(sample_user_id)
+    await profile_service.upsert(sample_user_id, make_update(bio="edited"))
+    await profile_service.ensure_demo_profile(sample_user_id)
+
+    profile = await profile_service.get(sample_user_id)
+
+    assert profile is not None
+    assert profile.bio == "edited"

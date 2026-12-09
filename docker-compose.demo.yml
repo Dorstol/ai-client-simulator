@@ -1,0 +1,99 @@
+# The whole app on http://localhost:3000: `make demo` (stand-in Claude) or `make demo-claude`.
+# Local demo only: ENV=dev enables the demo login and relaxes the secret checks.
+name: ai-client-simulator-demo
+
+x-backend: &backend
+  build: ./backend
+  environment:
+    ENV: dev
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+    POSTGRES_USER: freelance
+    POSTGRES_PASSWORD: freelance
+    POSTGRES_DB: freelance
+    JWT_SECRET_KEY: demo-only-not-a-secret
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-fake-key}
+    ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-http://fake-claude:8090}
+    CLIENT_REPLY_MIN_DELAY_SECONDS: "2"
+    CLIENT_REPLY_MAX_DELAY_SECONDS: "8"
+    CHECKER_CHROMIUM_SANDBOX: "false"
+    CHECKER_MAX_CONCURRENCY: "1"
+    FRONTEND_URL: http://localhost:3000
+    EMAIL_ENABLED: "false"
+    # One shared demo account: room for many tries instead of the free plan's 3 a month.
+    PLAN_LIMITS: '{"free": 100, "pro": 100}'
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: freelance
+      POSTGRES_PASSWORD: freelance
+      POSTGRES_DB: freelance
+    volumes:
+      - demo_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U freelance -d freelance"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *backend
+    command: sh -c "alembic upgrade head && python -m src.cli.library_sync"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  fake-claude:
+    <<: *backend
+    command: python -m demo.fake_claude
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *backend
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/llms.txt')"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      fake-claude:
+        condition: service_healthy
+
+  worker:
+    <<: *backend
+    command: python -m src.worker
+    shm_size: 1gb
+    mem_limit: 2g
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      fake-claude:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    environment:
+      NUXT_BACKEND_URL: http://api:8000
+      NUXT_PUBLIC_DEMO_LOGIN: "true"
+      NUXT_PUBLIC_I18N_BASE_URL: http://localhost:3000
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/en/login').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  demo_db:

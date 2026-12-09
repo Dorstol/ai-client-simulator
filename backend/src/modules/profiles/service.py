@@ -7,9 +7,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.text import without_nul
 from src.modules.profiles.exceptions import ProfileInvalid
-from src.modules.profiles.models import Profile
+from src.modules.profiles.models import Grade, Profile, Specialty
 from src.modules.profiles.repository import ProfileRepository
 from src.modules.profiles.schemas import ProfileUpdate
+
+DEMO_PROFILE = ProfileUpdate(
+    grade=Grade.JUNIOR,
+    specialty=Specialty.WEB_DEVELOPER,
+    stacks=["html", "css", "javascript", "vue", "nuxt", "react", "next"],
+    bio="Demo account for trying the simulator.",
+    email_notifications=False,
+)
 
 
 def normalize_stacks(stacks: list[str]) -> list[str]:
@@ -40,3 +48,8 @@ class ProfileService:
         )
         await self.session.commit()
         return profile
+
+    async def ensure_demo_profile(self, user_id: uuid.UUID) -> None:
+        """Give the shared demo account a ready profile; never overwrite one it already has."""
+        if await self.get(user_id) is None:
+            await self.upsert(user_id, DEMO_PROFILE)

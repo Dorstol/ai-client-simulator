@@ -10,3 +10,5 @@ __pycache__/
 node_modules/
 .nuxt/
 .output/
+docs/superpowers/
+video/*.mp4

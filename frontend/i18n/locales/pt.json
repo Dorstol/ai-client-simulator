@@ -31,7 +31,12 @@
     "cta": "Entrar com o Google",
     "pending": "Abrindo o Google…",
     "error": "Não foi possível acessar o serviço de login. Verifique sua conexão e tente de novo.",
-    "timeNote": "Um pedido de três dias leva três dias de verdade."
+    "timeNote": "Um pedido de três dias leva três dias de verdade.",
+    "demo": {
+      "cta": "Experimentar a demo",
+      "note": "Sem cadastro: uma conta demo com o perfil pronto.",
+      "error": "O acesso demo não está disponível neste servidor."
+    }
   },
   "slip": {
     "label": "Pedido de exemplo",

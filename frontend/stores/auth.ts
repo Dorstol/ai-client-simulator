@@ -49,6 +49,16 @@ export function useAuthStore() {
       body: { code },
       auth: false,
     })
+    await startSession(pair)
+  }
+
+  /** Signs in as the shared demo account; the backend offers this only in dev. */
+  async function demoSignIn(): Promise<void> {
+    const pair = await api.request<unknown>('/auth/demo', { method: 'POST', auth: false })
+    await startSession(pair)
+  }
+
+  async function startSession(pair: unknown): Promise<void> {
     if (!isTokenPair(pair)) throw new ApiError(502, 'INVALID_TOKEN_RESPONSE', 'Malformed token pair')
     tokenStore.write(pair)
     await refreshUser()
@@ -87,6 +97,7 @@ export function useAuthStore() {
     status: readonly(status),
     isAuthenticated,
     signIn,
+    demoSignIn,
     logout,
     refreshUser,
     completeLogin,

@@ -58,6 +58,14 @@ def test_prompt_defines_json_output_contract() -> None:
     assert '"scope"' in prompt
 
 
+def test_prompt_treats_a_complete_offer_as_the_freelancers_acceptance() -> None:
+    prompt = build_client_system_prompt(make_library_entry(), make_transient_order())
+
+    assert "counts as their acceptance" in prompt
+    assert 'fill "agreed_terms" in that same message' in prompt
+    assert 'Never write that you accept the deal while leaving "agreed_terms" null' in prompt
+
+
 def test_prompt_treats_freelancer_messages_as_untrusted_data() -> None:
     prompt = build_client_system_prompt(make_library_entry(), make_transient_order())
 

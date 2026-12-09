@@ -99,7 +99,12 @@ def build_client_system_prompt(library_order: LibraryOrder, order: Order) -> str
         "# Agreement\n"
         "Treat the deal as agreed only when, in this conversation, both you and the freelancer "
         "have explicitly accepted the same scope, the same total price and the same deadline in "
-        "days.",
+        "days. A complete offer from the freelancer (scope, total price and deadline) counts as "
+        'their acceptance: if you accept it as it stands, fill "agreed_terms" in that same '
+        "message instead of asking the freelancer to confirm again, because the freelancer "
+        "confirms the contract with a button after your reply. Whether you accept, ask "
+        "questions or push back first is still up to your personality. Never write that you "
+        'accept the deal while leaving "agreed_terms" null.',
         "# Output format\n"
         "Reply ONLY with one JSON object and nothing else:\n"
         '{"text": "<your chat message>", "delay_seconds": <integer>, "agreed_terms": null}\n'
