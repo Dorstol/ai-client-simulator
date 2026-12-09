@@ -6,6 +6,11 @@ Claude plays freelance clients: it negotiates price, deadline and scope in a cha
 site is delivered it writes the client's review on top of an automatic browser check. The LLM
 behaviour is measured by an eval suite with pass rates and cost per call.
 
+<p align="center">
+  <img src="docs/media/flow.gif" width="800" alt="One order on real Claude: demo sign-in, the order feed, a chat where the client reveals details the brief left out and accepts the offer, the delivery and the review">
+</p>
+<p align="center"><sub>One order on real Claude, sped up, with the waits for Claude and the browser check cut out.</sub></p>
+
 ## What it is
 
 A practice ground for junior web developers, called **Freelance Simulator** in the UI. A user picks
@@ -17,6 +22,25 @@ the grade (checklist, communication, deadline) goes into a portfolio the user ca
 Orders come from a curated library (`backend/library/orders/*.yaml`), never generated per user.
 Every client, competitor and market signal is simulated and labelled so. The interface is in
 English, Russian, Spanish and Portuguese.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/media/chat.png" alt="Chat: asked about prices and weekend hours, the client answers with details the brief left out, then accepts $170 for 3 days"></td>
+    <td width="50%" valign="top"><img src="docs/media/review.png" alt="Review: 62 of 100, with what went well, what to improve and the client's review"></td>
+  </tr>
+  <tr>
+    <td valign="top"><sub>The client knows details the brief leaves out and shares them only when asked.</sub></td>
+    <td valign="top"><sub>The delivery was example.com, so the heading, tap-to-call and map checks failed; Claude scored the chat and wrote the review.</sub></td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/media/feed.png" alt="The order feed with simulated competition"></td>
+    <td valign="top"><img src="docs/media/portfolio.png" alt="The portfolio with the reviewed order"></td>
+  </tr>
+  <tr>
+    <td valign="top"><sub>The order feed; the competition is simulated and marked so.</sub></td>
+    <td valign="top"><sub>Every reviewed order becomes a case the user can publish.</sub></td>
+  </tr>
+</table>
 
 ## Quick start
 
