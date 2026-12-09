@@ -145,6 +145,8 @@ async def run_evals(
             except Exception as exc:  # noqa: BLE001 - one failed case must not stop the run
                 row |= {"status": "error", "grade": {}, "reply": None, "error": str(exc)}
             calls = meter.take()
+            if row["status"] == "error":
+                row["raw"] = calls[-1].text if calls else None
             row |= {
                 "model": calls[-1].model if calls else llm.model,
                 "usage": _usage(calls),

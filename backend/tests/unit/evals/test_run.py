@@ -8,6 +8,8 @@ import pytest
 from anthropic import AsyncAnthropic
 from evals.run import main, run_evals
 
+from tests.unit.evals.conftest import GARBLED_TEXT
+
 
 def sdk_for(url: str) -> AsyncAnthropic:
     return AsyncAnthropic(base_url=url, api_key="fake", max_retries=0)
@@ -41,6 +43,18 @@ async def test_api_error_rows_are_errors(failing_server_url: str, tmp_path: Path
 
     assert {row["status"] for row in rows_in(tmp_path)} == {"error"}
     assert "| chat | format_ok | n/a | 0 | 6 |" in summary.read_text()
+
+
+async def test_unusable_output_rows_keep_the_raw_text(
+    garbled_server_url: str, tmp_path: Path
+) -> None:
+    await run_evals(
+        sdk_for(garbled_server_url), reps=1, only="review", pilot=True, out_dir=tmp_path
+    )
+
+    rows = rows_in(tmp_path)
+    assert {row["status"] for row in rows} == {"error"}
+    assert {row["raw"] for row in rows} == {GARBLED_TEXT}
 
 
 def test_refuses_non_anthropic_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
