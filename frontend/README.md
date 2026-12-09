@@ -15,6 +15,7 @@ npm run dev            # http://localhost:3000, proxies /api/v1/* to the backend
 |------------------------------|-------------------------|-------------------------------------------------|
 | `NUXT_BACKEND_URL`           | `http://localhost:8000` | FastAPI backend behind the `/api/v1/*` proxy (runtime) |
 | `NUXT_PUBLIC_I18N_BASE_URL`  | `http://localhost:3000` | Public origin for hreflang/canonical links      |
+| `NUXT_PUBLIC_DEMO_LOGIN`     | `false`                 | Shows the "Try the demo" button (needs the backend in `ENV=dev`) |
 
 For Google sign-in, the backend's `FRONTEND_URL` must point at this app. Google returns to the backend, the backend redirects to `/auth/google/callback`, and `server/routes/auth/google/callback.get.ts` forwards that to the localized callback page.
 
