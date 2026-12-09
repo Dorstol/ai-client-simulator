@@ -2,10 +2,16 @@
 import { useAuthStore } from '~/stores/auth'
 
 const { t } = useI18n()
-const { isAuthenticated, signIn } = useAuthStore()
+const { isAuthenticated, signIn, demoSignIn } = useAuthStore()
 const localePath = useLocalePath()
+const config = useRuntimeConfig()
+const demoEnabled = computed(() => config.public.demoLogin === true)
 const pending = ref(false)
 const failed = ref(false)
+const demoPending = ref(false)
+const demoFailed = ref(false)
+// Where a fresh session lands: the demo goes straight to the feed, a returning user home.
+const destination = ref('/')
 
 useHead(() => ({ title: t('login.metaTitle') }))
 
@@ -13,7 +19,7 @@ if (import.meta.client) {
   watch(
     isAuthenticated,
     (signedIn) => {
-      if (signedIn) void navigateTo(localePath('/'), { replace: true })
+      if (signedIn) void navigateTo(localePath(destination.value), { replace: true })
     },
     { immediate: true },
   )
@@ -30,6 +36,21 @@ async function startSignIn(): Promise<void> {
     pending.value = false
   }
 }
+
+async function startDemo(): Promise<void> {
+  demoPending.value = true
+  demoFailed.value = false
+  destination.value = '/feed'
+  try {
+    await demoSignIn()
+  } catch (error) {
+    console.warn('[auth] demo sign-in failed', error)
+    destination.value = '/'
+    demoFailed.value = true
+  } finally {
+    demoPending.value = false
+  }
+}
 </script>
 
 <template>
@@ -38,10 +59,25 @@ async function startSignIn(): Promise<void> {
       <h1 class="login__title">{{ t('login.title') }}</h1>
       <p class="login__lead">{{ t('login.lead') }}</p>
 
+      <div v-if="demoEnabled" class="login__action">
+        <button
+          type="button"
+          class="button button--primary"
+          :disabled="demoPending"
+          :aria-busy="demoPending"
+          @click="startDemo"
+        >
+          {{ t('login.demo.cta') }}
+        </button>
+        <p class="login__hint">{{ t('login.demo.note') }}</p>
+        <p v-if="demoFailed" class="login__error" role="alert">{{ t('login.demo.error') }}</p>
+      </div>
+
       <div class="login__action">
         <button
           type="button"
-          class="button button--primary login__google"
+          class="button login__google"
+          :class="demoEnabled ? 'button--quiet' : 'button--primary'"
           :disabled="pending"
           :aria-busy="pending"
           @click="startSignIn"
@@ -104,6 +140,11 @@ async function startSignIn(): Promise<void> {
   height: 32px;
   border-radius: 4px;
   background: #ffffff;
+}
+
+.login__hint {
+  color: var(--ink-soft);
+  font-size: var(--fs-14);
 }
 
 .login__error {

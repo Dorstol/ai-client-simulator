@@ -30,6 +30,9 @@ export default defineNuxtConfig({
     backendUrl: 'http://localhost:8000',
     public: {
       apiBase: '/api/v1',
+      // Shows "Try the demo" on the login page; the backend serves it only with ENV=dev.
+      // Override with NUXT_PUBLIC_DEMO_LOGIN=true.
+      demoLogin: false,
     },
   },
 

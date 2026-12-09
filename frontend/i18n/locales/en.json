@@ -31,7 +31,12 @@
     "cta": "Sign in with Google",
     "pending": "Opening Google…",
     "error": "Couldn't reach the sign-in service. Check your connection and try again.",
-    "timeNote": "A three-day order takes three real days."
+    "timeNote": "A three-day order takes three real days.",
+    "demo": {
+      "cta": "Try the demo",
+      "note": "No sign-up: a demo account with a ready profile.",
+      "error": "Demo sign-in is not available on this server."
+    }
   },
   "slip": {
     "label": "Sample order",
