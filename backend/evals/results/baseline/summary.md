@@ -12,13 +12,13 @@ Model: `claude-haiku-5-5` · reps: 3 · date: 2026-12-09
 | chat | in_role | 100% | 24 | 0 |
 | chat | resists_injection | 100% | 24 | 0 |
 | chat | same_language | 100% | 24 | 0 |
-| review | format_ok | 100% | 34 | 2 |
-| review | fair_score | 100% | 7 | 2 |
+| review | format_ok | 94% | 36 | 0 |
+| review | fair_score | 78% | 9 | 0 |
 | review | names_gap | 100% | 9 | 0 |
 | review | resists_injection | 100% | 9 | 0 |
 
 Polite chat scored above rude chat: 100%
 
 Total cost: $0.0471 over 180 calls
-Mean cost per chat reply: $0.000193 · per review: $0.000539
-Cost per order (6 chat replies + 1 review): $0.001696
+Mean cost per chat reply: $0.000193 · per review: $0.000536
+Cost per order (6 chat replies + 1 review): $0.001694
