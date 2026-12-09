@@ -5,11 +5,13 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
+from src.modules.profiles.dependencies import get_profile_service
+from src.modules.profiles.service import ProfileService
 from src.modules.users.exceptions import AccessTokenInvalid
 from src.modules.users.google_client import GoogleClient
 from src.modules.users.models import User
 from src.modules.users.repository import UserRepository, UserTokenRepository
-from src.modules.users.service import AuthService, UserService
+from src.modules.users.service import AuthService, DemoLoginService, UserService
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -25,6 +27,13 @@ async def get_auth_service(
     return AuthService(
         session, UserRepository(session), UserTokenRepository(session), google_client
     )
+
+
+async def get_demo_login_service(
+    auth_service: AuthService = Depends(get_auth_service),
+    profile_service: ProfileService = Depends(get_profile_service),
+) -> DemoLoginService:
+    return DemoLoginService(auth_service, profile_service)
 
 
 def build_user_service(session: AsyncSession) -> UserService:

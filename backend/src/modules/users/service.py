@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
+from src.modules.profiles.service import ProfileService
 from src.modules.users.exceptions import (
     AccessTokenInvalid,
     GoogleAccountConflict,
@@ -27,6 +28,10 @@ logger = logging.getLogger(__name__)
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/auth"
 TokenType = Literal["access", "refresh"]
+
+DEMO_GOOGLE_ID = "demo-account"
+DEMO_EMAIL = "demo@example.com"
+DEMO_NAME = "Demo Freelancer"
 
 
 @beartype
@@ -73,7 +78,14 @@ class AuthService:
         profile = await self.google.fetch_profile(code)
         if not profile.verified_email:
             raise GoogleEmailUnverified()
-        user = await self._sign_in(profile)
+        return await self.issue_tokens(await self._sign_in(profile))
+
+    async def sign_in_demo_user(self) -> User:
+        return await self._sign_in(
+            GoogleProfile(id=DEMO_GOOGLE_ID, email=DEMO_EMAIL, verified_email=True, name=DEMO_NAME)
+        )
+
+    async def issue_tokens(self, user: User) -> TokenPair:
         pair, access_exp, refresh_exp = self._issue(user.email)
         await self.tokens.create(
             user.id, pair.access_token, access_exp, pair.refresh_token, refresh_exp
@@ -181,3 +193,17 @@ class AuthService:
         if payload.get("type") != expected_type or not isinstance(subject, str):
             return None
         return subject
+
+
+@beartype
+class DemoLoginService:
+    """Signs in the one shared demo account (dev only) and gives it a ready profile."""
+
+    def __init__(self, auth: AuthService, profiles: ProfileService) -> None:
+        self.auth = auth
+        self.profiles = profiles
+
+    async def sign_in(self) -> TokenPair:
+        user = await self.auth.sign_in_demo_user()
+        await self.profiles.ensure_demo_profile(user.id)
+        return await self.auth.issue_tokens(user)

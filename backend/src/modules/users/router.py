@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import RedirectResponse
 
 from src.core.config import settings
-from src.modules.users.dependencies import get_auth_service, get_user_service, require_user
+from src.modules.users.dependencies import (
+    get_auth_service,
+    get_demo_login_service,
+    get_user_service,
+    require_user,
+)
 from src.modules.users.models import User
 from src.modules.users.schemas import (
     GoogleCodeRequest,
@@ -16,9 +21,10 @@ from src.modules.users.schemas import (
     UserLocaleUpdate,
     UserResponse,
 )
-from src.modules.users.service import AuthService, UserService
+from src.modules.users.service import AuthService, DemoLoginService, UserService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+demo_router = APIRouter(prefix="/auth", tags=["auth"])
 
 STATE_PATTERN = r"^[A-Za-z0-9_-]+$"
 
@@ -82,3 +88,11 @@ async def logout(
 ) -> Response:
     await auth_service.logout(user.id)
     return Response(status_code=204)
+
+
+@demo_router.post("/demo", response_model=TokenPair)
+async def demo_login(
+    demo_service: DemoLoginService = Depends(get_demo_login_service),
+) -> TokenPair:
+    """Dev only: sign in as the shared demo account without Google."""
+    return await demo_service.sign_in()
