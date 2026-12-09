@@ -45,16 +45,30 @@ async def test_api_error_rows_are_errors(failing_server_url: str, tmp_path: Path
     assert "| chat | format_ok | n/a | 0 | 6 |" in summary.read_text()
 
 
-async def test_unusable_output_rows_keep_the_raw_text(
+async def test_unusable_review_output_fails_format_ok(
     garbled_server_url: str, tmp_path: Path
 ) -> None:
-    await run_evals(
+    summary = await run_evals(
         sdk_for(garbled_server_url), reps=1, only="review", pilot=True, out_dir=tmp_path
     )
 
     rows = rows_in(tmp_path)
-    assert {row["status"] for row in rows} == {"error"}
+    assert {row["status"] for row in rows} == {"ok"}
+    assert {cast(dict[str, float], row["grade"])["format_ok"] for row in rows} == {0.0}
     assert {row["raw"] for row in rows} == {GARBLED_TEXT}
+    assert "| review | format_ok | 0% | 4 | 0 |" in summary.read_text()
+
+
+async def test_rerun_retries_error_rows(
+    failing_server_url: str, fake_claude_url: str, tmp_path: Path
+) -> None:
+    await run_evals(sdk_for(failing_server_url), reps=1, only="chat", pilot=True, out_dir=tmp_path)
+
+    await run_evals(sdk_for(fake_claude_url), reps=1, only="chat", pilot=True, out_dir=tmp_path)
+
+    rows = rows_in(tmp_path)
+    assert len(rows) == 6
+    assert {row["status"] for row in rows} == {"ok"}
 
 
 def test_refuses_non_anthropic_base_url(monkeypatch: pytest.MonkeyPatch) -> None:

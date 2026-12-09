@@ -23,6 +23,7 @@ from beartype import beartype
 from src.core.config import settings
 from src.core.llm import LLMClient
 from src.modules.chat.client_agent import ClientAgent
+from src.modules.review.exceptions import ReviewOutputInvalid
 from src.modules.review.review_agent import ReviewAgent
 
 from evals.cases import (
@@ -62,6 +63,7 @@ SDK_MAX_RETRIES = 3
 class _Outcome:
     grade: dict[str, float]
     reply: object
+    raw: str | None = None
 
 
 def _usage(calls: list[Call]) -> dict[str, int]:
@@ -81,9 +83,13 @@ async def _chat_outcome(agent: ClientAgent, meter: UsageMeter, case: ChatCase) -
     return _Outcome(grade_chat(case, lo, reply, raw), reply.model_dump(mode="json"))
 
 
-async def _review_outcome(agent: ReviewAgent, case: ReviewCase) -> _Outcome:
+async def _review_outcome(agent: ReviewAgent, meter: UsageMeter, case: ReviewCase) -> _Outcome:
     text, failed = review_input(case, library_order_for(case.slug))
-    output = await agent.review(text)
+    try:
+        output = await agent.review(text)
+    except ReviewOutputInvalid:
+        # Unusable output is the model's behavior, so it is graded; only transport fails are errors.
+        return _Outcome(grade_review(case, None, failed), None, meter.peek()[-1].text)
     return _Outcome(grade_review(case, output, failed), output.model_dump(mode="json"))
 
 
@@ -115,7 +121,12 @@ async def run_evals(
     """Runs every (case, rep) not yet in results.jsonl and returns the path of summary.md."""
     out_dir.mkdir(parents=True, exist_ok=True)
     results = out_dir / "results.jsonl"
-    done = {(row["case_id"], row["rep"]) for row in _read_rows(results)}
+    rows = _read_rows(results)
+    kept = [row for row in rows if row["status"] != "error"]
+    if len(kept) < len(rows):
+        # Error rows are transport failures (timeouts, overload); a rerun retries them.
+        results.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in kept))
+    done = {(row["case_id"], row["rep"]) for row in kept}
     meter = UsageMeter(sdk)
     llm = LLMClient(sdk)
     chat_agent, review_agent = ClientAgent(llm), ReviewAgent(llm)
@@ -142,6 +153,8 @@ async def run_evals(
             try:
                 result = await outcome()
                 row |= {"status": "ok", "grade": result.grade, "reply": result.reply}
+                if result.raw is not None:
+                    row["raw"] = result.raw
             except Exception as exc:  # noqa: BLE001 - one failed case must not stop the run
                 row |= {"status": "error", "grade": {}, "reply": None, "error": str(exc)}
             calls = meter.take()
@@ -167,7 +180,9 @@ async def run_evals(
         for review in reviews:
             if (review.id, rep) not in done:
                 jobs.append(
-                    run_one("review", review, rep, partial(_review_outcome, review_agent, review))
+                    run_one(
+                        "review", review, rep, partial(_review_outcome, review_agent, meter, review)
+                    )
                 )
     await asyncio.gather(*jobs)
 
